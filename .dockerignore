@@ -1,0 +1,40 @@
+# Version control & CI
+.git
+.gitignore
+.github
+
+# Python & virtual environments
+.venv
+venv
+__pycache__
+*.py[cod]
+*$py.class
+.pytest_cache
+.coverage
+htmlcov
+.ruff_cache
+
+# Secrets & local environment
+.env
+.env.*
+*.pem
+*.key
+secrets/
+
+# Local runtime data (mounted via volumes at runtime)
+data/
+storage/
+
+# Tests, docs, scripts & tooling
+tests/
+docs/
+scripts/
+*.md
+.claude/
+.vscode/
+.idea/
+
+# Docker files
+Dockerfile*
+docker-compose*
+.dockerignore
