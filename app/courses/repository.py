@@ -18,8 +18,15 @@ def _row_to_course(row: sqlite3.Row) -> CourseRecord:
     )
 
 
+_VERSION_COLUMNS = (
+    "id, course_id, version_number, page_count, is_active, page_fingerprints,"
+    " origin, source_version_id, pdf_version_number"
+)
+
+
 def _row_to_version(row: sqlite3.Row) -> VersionRecord:
     fingerprints = tuple(json.loads(str(row["page_fingerprints"])))
+    source_version_id = row["source_version_id"]
     return VersionRecord(
         id=int(row["id"]),
         course_id=int(row["course_id"]),
@@ -27,6 +34,9 @@ def _row_to_version(row: sqlite3.Row) -> VersionRecord:
         page_count=int(row["page_count"]),
         is_active=bool(row["is_active"]),
         page_fingerprints=fingerprints,
+        origin=str(row["origin"]),
+        source_version_id=int(source_version_id) if source_version_id is not None else None,
+        pdf_version_number=int(row["pdf_version_number"]),
     )
 
 
@@ -79,8 +89,7 @@ class CourseRepository:
     def get_active_version(self, course_id: int) -> VersionRecord | None:
         """Fetch the active version of a course."""
         row = self._conn.execute(
-            "SELECT id, course_id, version_number, page_count, is_active, page_fingerprints"
-            " FROM course_versions WHERE course_id = ? AND is_active = 1",
+            f"SELECT {_VERSION_COLUMNS} FROM course_versions WHERE course_id = ? AND is_active = 1",
             (course_id,),
         ).fetchone()
         return _row_to_version(row) if row is not None else None
@@ -88,8 +97,7 @@ class CourseRepository:
     def get_version_by_id(self, version_id: int) -> VersionRecord | None:
         """Fetch a course version by its primary key."""
         row = self._conn.execute(
-            "SELECT id, course_id, version_number, page_count, is_active, page_fingerprints"
-            " FROM course_versions WHERE id = ?",
+            f"SELECT {_VERSION_COLUMNS} FROM course_versions WHERE id = ?",
             (version_id,),
         ).fetchone()
         return _row_to_version(row) if row is not None else None
@@ -97,11 +105,36 @@ class CourseRepository:
     def get_version_by_number(self, course_id: int, version_number: int) -> VersionRecord | None:
         """Fetch a specific version number of a course."""
         row = self._conn.execute(
-            "SELECT id, course_id, version_number, page_count, is_active, page_fingerprints"
-            " FROM course_versions WHERE course_id = ? AND version_number = ?",
+            f"SELECT {_VERSION_COLUMNS} FROM course_versions"
+            " WHERE course_id = ? AND version_number = ?",
             (course_id, version_number),
         ).fetchone()
         return _row_to_version(row) if row is not None else None
+
+    def get_oldest_version(self, course_id: int) -> VersionRecord | None:
+        """Fetch the version with the lowest version number (candidate for purge)."""
+        row = self._conn.execute(
+            f"SELECT {_VERSION_COLUMNS} FROM course_versions"
+            " WHERE course_id = ? ORDER BY version_number ASC LIMIT 1",
+            (course_id,),
+        ).fetchone()
+        return _row_to_version(row) if row is not None else None
+
+    def count_versions(self, course_id: int) -> int:
+        """Number of versions (active and archived) kept for a course."""
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS total FROM course_versions WHERE course_id = ?", (course_id,)
+        ).fetchone()
+        return int(row["total"])
+
+    def count_versions_using_pdf(self, course_id: int, pdf_version_number: int) -> int:
+        """How many versions still read the ``v{pdf_version_number}.pdf`` file."""
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS total FROM course_versions"
+            " WHERE course_id = ? AND pdf_version_number = ?",
+            (course_id, pdf_version_number),
+        ).fetchone()
+        return int(row["total"])
 
     def list_insertions_for_version(self, version_id: int) -> list[InsertionRecord]:
         """List quiz and leaderboard insertions on a version in page/ordre order."""
@@ -133,8 +166,9 @@ class CourseRepository:
         course_id = inserted_id(cursor)
         version_cursor = self._conn.execute(
             "INSERT INTO course_versions"
-            " (course_id, version_number, page_count, is_active, page_fingerprints, created_at)"
-            " VALUES (?, 1, ?, 1, ?, ?)",
+            " (course_id, version_number, page_count, is_active, page_fingerprints, created_at,"
+            " origin, source_version_id, pdf_version_number)"
+            " VALUES (?, 1, ?, 1, ?, ?, 'IMPORT', NULL, 1)",
             (course_id, page_count, json.dumps(list(fingerprints)), now),
         )
         version_id = inserted_id(version_cursor)
@@ -148,6 +182,9 @@ class CourseRepository:
             page_count=page_count,
             is_active=True,
             page_fingerprints=tuple(fingerprints),
+            origin="IMPORT",
+            source_version_id=None,
+            pdf_version_number=1,
         )
         return course, version
 
@@ -166,9 +203,10 @@ class CourseRepository:
         )
         cursor = self._conn.execute(
             "INSERT INTO course_versions"
-            " (course_id, version_number, page_count, is_active, page_fingerprints, created_at)"
-            " VALUES (?, ?, ?, 1, ?, ?)",
-            (course_id, next_number, page_count, json.dumps(list(fingerprints)), now),
+            " (course_id, version_number, page_count, is_active, page_fingerprints, created_at,"
+            " origin, source_version_id, pdf_version_number)"
+            " VALUES (?, ?, ?, 1, ?, ?, 'IMPORT', NULL, ?)",
+            (course_id, next_number, page_count, json.dumps(list(fingerprints)), now, next_number),
         )
         version_id = inserted_id(cursor)
         return VersionRecord(
@@ -178,7 +216,57 @@ class CourseRepository:
             page_count=page_count,
             is_active=True,
             page_fingerprints=tuple(fingerprints),
+            origin="IMPORT",
+            source_version_id=None,
+            pdf_version_number=next_number,
         )
+
+    def create_restored_version(
+        self, course_id: int, previous_version: VersionRecord, source: VersionRecord
+    ) -> VersionRecord:
+        """Archive the active version and insert a copy of ``source`` as the new active one.
+
+        No PDF file is written: the new version reads ``source``'s file (``pdf_version_number``
+        carried over), which is why a purge only deletes a file once nothing points to it
+        anymore (see ``count_versions_using_pdf``).
+        """
+        now = utc_now()
+        next_number = previous_version.version_number + 1
+        self._conn.execute(
+            "UPDATE course_versions SET is_active = 0 WHERE id = ?", (previous_version.id,)
+        )
+        cursor = self._conn.execute(
+            "INSERT INTO course_versions"
+            " (course_id, version_number, page_count, is_active, page_fingerprints, created_at,"
+            " origin, source_version_id, pdf_version_number)"
+            " VALUES (?, ?, ?, 1, ?, ?, 'RESTAURATION', ?, ?)",
+            (
+                course_id,
+                next_number,
+                source.page_count,
+                json.dumps(list(source.page_fingerprints)),
+                now,
+                source.id,
+                source.pdf_version_number,
+            ),
+        )
+        version_id = inserted_id(cursor)
+        return VersionRecord(
+            id=version_id,
+            course_id=course_id,
+            version_number=next_number,
+            page_count=source.page_count,
+            is_active=True,
+            page_fingerprints=source.page_fingerprints,
+            origin="RESTAURATION",
+            source_version_id=source.id,
+            pdf_version_number=source.pdf_version_number,
+        )
+
+    def delete_version(self, version_id: int) -> None:
+        """Delete one version; ON DELETE CASCADE removes only its own insertions (never the
+        quizzes or leaderboards themselves, which belong to the course)."""
+        self._conn.execute("DELETE FROM course_versions WHERE id = ?", (version_id,))
 
     def set_course_archived(self, course_id: int, is_archived: bool) -> None:
         """Set or clear the archived flag on a course."""

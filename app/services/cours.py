@@ -18,6 +18,8 @@ from app.exceptions import (
     NotPdfError,
     ResourceMissingError,
     TitleMissingError,
+    VersionAlreadyCurrentError,
+    VersionNotFoundError,
 )
 from app.presentations.repository import PresentationRepository
 from app.schemas import (
@@ -31,6 +33,12 @@ from app.schemas import (
 from app.services import pdf
 
 TAILLE_MAX_OCTETS = 50 * 1024 * 1024  # limite encore « à définir » dans le cahier de recette
+
+# Cahier de recette « Restaurer une version de cours » : au plus 3 versions conservées par
+# cours. QM-17 (mettre à jour la version) ne prévoyait aucune limite ; on applique la même
+# limite aux deux flux de création de version pour que l'invariant reste vrai partout
+# (hypothèse retenue faute d'arbitrage de l'équipe — cf. docs/specs/restaurer-version-cours.md).
+MAX_VERSIONS_CONSERVEES = 3
 
 
 @contextmanager
@@ -103,6 +111,8 @@ def _detail(depot: CourseRepository, cours: CourseRecord, version: VersionRecord
         version=version.version_number,
         id_version=version.id,
         nb_pages=version.page_count,
+        origine=version.origin,
+        id_version_source=version.source_version_id,
         insertions=[
             InsertionCours(
                 id_insertion=insertion.id,
@@ -222,6 +232,31 @@ def _reporter_insertions(
     return alertes
 
 
+def _purger_si_necessaire(depot: CourseRepository, id_cours: int) -> VersionRecord | None:
+    """Au-delà de ``MAX_VERSIONS_CONSERVEES``, supprime la version la plus ancienne (sa ligne
+    seulement : ON DELETE CASCADE ne retire que ses insertions, jamais les quiz). Le fichier
+    PDF est traité à part, après le COMMIT, par ``_finaliser_purge``."""
+    if depot.count_versions(id_cours) <= MAX_VERSIONS_CONSERVEES:
+        return None
+    plus_ancienne = depot.get_oldest_version(id_cours)
+    assert plus_ancienne is not None
+    depot.delete_version(plus_ancienne.id)
+    return plus_ancienne
+
+
+def _finaliser_purge(
+    depot: CourseRepository, stockage: PdfStorage, id_cours: int, purgee: VersionRecord | None
+) -> None:
+    """Supprime le fichier PDF de la version purgée, sauf s'il sert encore à une autre version
+    (restauration partageant le même fichier physique)."""
+    if purgee is None:
+        return
+    with _base_disponible():
+        encore_utilise = depot.count_versions_using_pdf(id_cours, purgee.pdf_version_number) > 0
+    if not encore_utilise:
+        stockage.delete(id_cours, purgee.pdf_version_number)
+
+
 def nouvelle_version(
     connexion: sqlite3.Connection,
     stockage: PdfStorage,
@@ -239,17 +274,21 @@ def nouvelle_version(
     assert contenu is not None
 
     alertes: list[Alerte] = []
+    purgee: VersionRecord | None = None
 
     def ecrire_en_base() -> tuple[int, int]:
+        nonlocal purgee
         # Relue dans la transaction : deux envois simultanés ne prennent pas le même numéro.
         ancienne = depot.get_active_version(id_cours)
         if ancienne is None:
             raise InternalStorageError("Aucune version active pour ce cours")
         nouvelle = depot.create_next_version(id_cours, ancienne, len(empreintes), empreintes)
         alertes.extend(_reporter_insertions(depot, ancienne, nouvelle))
+        purgee = _purger_si_necessaire(depot, id_cours)
         return id_cours, nouvelle.version_number
 
     _ecrire_tout_ou_rien(connexion, stockage, contenu, ecrire_en_base)
+    _finaliser_purge(depot, stockage, id_cours, purgee)
     with _base_disponible():
         version = depot.get_active_version(id_cours)
         assert version is not None
@@ -314,3 +353,52 @@ def supprimer_cours(
         raise DatabaseUnavailableError() from erreur
     # Après le COMMIT seulement : si la base échoue, les PDF du cours restent intacts.
     stockage.delete_course(id_cours)
+
+
+def restaurer_version(
+    connexion: sqlite3.Connection,
+    stockage: PdfStorage,
+    enseignant: str,
+    id_cours: int,
+    id_version: int,
+) -> CoursDetail:
+    """Restaure une ancienne version : copie (origine RESTAURATION) devenant la version
+    courante, avec les mêmes insertions que la version restaurée. Aucun fichier n'est réécrit :
+    la copie lit le même PDF que sa source (cahier de recette « Restaurer une version de
+    cours », RR-01 à RR-06)."""
+    depot = CourseRepository(connexion)
+    verifier_cours_modifiable(connexion, enseignant, id_cours)
+    with _base_disponible():
+        cours, courante = _cours_de(depot, enseignant, id_cours)
+        source = depot.get_version_by_id(id_version)
+        if source is None or source.course_id != id_cours:
+            raise VersionNotFoundError()
+        if source.id == courante.id:
+            raise VersionAlreadyCurrentError()
+
+    purgee: VersionRecord | None = None
+    try:
+        with transaction(connexion):
+            # Relue dans la transaction, comme nouvelle_version : deux envois simultanés ne
+            # prennent pas le même numéro de version.
+            ancienne = depot.get_active_version(id_cours)
+            if ancienne is None:
+                raise InternalStorageError("Aucune version active pour ce cours")
+            nouvelle = depot.create_restored_version(id_cours, ancienne, source)
+            for insertion in depot.list_insertions_for_version(source.id):
+                depot.add_insertion(
+                    course_id=id_cours,
+                    version_id=nouvelle.id,
+                    item_type=insertion.item_type,
+                    item_id=insertion.item_id,
+                    after_page=insertion.after_page,
+                    page_fingerprint=insertion.page_fingerprint,
+                )
+            purgee = _purger_si_necessaire(depot, id_cours)
+    except InternalStorageError as erreur:
+        raise DatabaseUnavailableError() from erreur
+
+    _finaliser_purge(depot, stockage, id_cours, purgee)
+    with _base_disponible():
+        cours, version = _cours_de(depot, enseignant, id_cours)
+        return _detail(depot, cours, version)
