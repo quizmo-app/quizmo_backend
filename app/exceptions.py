@@ -156,6 +156,13 @@ class PresentationNotFoundError(ResourceNotFoundError):
     default_message = "Aucune présentation en cours pour ce cours"
 
 
+class SessionNotFoundError(ResourceNotFoundError):
+    """Unknown quiz session (QM-40)."""
+
+    code = "SESSION_INTROUVABLE"
+    default_message = "Session de quiz introuvable"
+
+
 class ConflictError(AppError):
     """Base class of the 409 errors."""
 

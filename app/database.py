@@ -81,6 +81,39 @@ CREATE TABLE IF NOT EXISTS presentations (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_presentations_active
     ON presentations(course_id) WHERE state <> 'TERMINEE';
+
+-- Socle minimal pour QM-40 (CU3.4, consulter le classement) : CU2.2/CU2.3/CU2.4 (lancer un
+-- quiz, rejoindre, répondre) n'ont pas encore leur propre story, donc ce schéma et ses
+-- repositories sont volontairement réduits à ce que QM-40 doit lire. Notation à plat (1 point
+-- par bonne réponse) en attendant le barème de CU1.8.
+CREATE TABLE IF NOT EXISTS quiz_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    quiz_id INTEGER NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
+    state TEXT NOT NULL DEFAULT 'EN_COURS' CHECK (state IN ('EN_COURS', 'TERMINEE')),
+    derniere_question_fermee INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT NOT NULL,
+    ended_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS participants (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES quiz_sessions(id) ON DELETE CASCADE,
+    pseudo TEXT NOT NULL,
+    jeton TEXT NOT NULL UNIQUE,
+    joined_at TEXT NOT NULL,
+    UNIQUE (session_id, pseudo)
+);
+CREATE INDEX IF NOT EXISTS idx_participants_jeton ON participants(jeton);
+
+CREATE TABLE IF NOT EXISTS reponses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+    question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+    est_correcte INTEGER NOT NULL,
+    points INTEGER NOT NULL,
+    submitted_at TEXT NOT NULL,
+    UNIQUE (participant_id, question_id)
+);
 """
 
 
