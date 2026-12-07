@@ -1,0 +1,46 @@
+"""HTTP routes for QM-15 quiz sessions (teacher side).
+
+A session is created by ``POST /api/cours/{id}/presentation/quiz/lancer`` (presentations).
+"""
+
+from fastapi import APIRouter
+
+from app.dependencies import DbDep, TeacherDep
+from app.sessions.schemas import SessionQuizResponse
+from app.sessions.service import SessionService
+
+router = APIRouter(prefix="/api/sessions", tags=["sessions"])
+
+
+@router.get(
+    "/{id_session}", response_model=SessionQuizResponse, response_model_by_alias=True
+)
+def get_session(id_session: int, teacher: TeacherDep, db: DbDep) -> SessionQuizResponse:
+    """Current state of the session (polled by the teacher screen)."""
+    return SessionService(db).get_state(teacher, id_session)
+
+
+@router.post(
+    "/{id_session}/annuler", response_model=SessionQuizResponse, response_model_by_alias=True
+)
+def cancel_session(id_session: int, teacher: TeacherDep, db: DbDep) -> SessionQuizResponse:
+    """Cancel the session while still in the waiting room."""
+    return SessionService(db).cancel(teacher, id_session)
+
+
+@router.post(
+    "/{id_session}/demarrer", response_model=SessionQuizResponse, response_model_by_alias=True
+)
+def start_session(id_session: int, teacher: TeacherDep, db: DbDep) -> SessionQuizResponse:
+    """Start the quiz: open question 1 and its timer."""
+    return SessionService(db).start(teacher, id_session)
+
+
+@router.post(
+    "/{id_session}/question-suivante",
+    response_model=SessionQuizResponse,
+    response_model_by_alias=True,
+)
+def next_question(id_session: int, teacher: TeacherDep, db: DbDep) -> SessionQuizResponse:
+    """Close the current question and open the next one (or finish the quiz)."""
+    return SessionService(db).next_question(teacher, id_session)
