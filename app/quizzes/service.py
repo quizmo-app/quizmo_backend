@@ -21,10 +21,25 @@ from app.quizzes.schemas import (
     QuestionResponse,
     QuizCreateRequest,
     QuizDetailResponse,
+    QuizDuplicateRequest,
     QuizSummaryResponse,
     QuizUpdateRequest,
 )
-from app.schemas_common import InsertionInfo, detail_from_pydantic_error
+from app.schemas_common import (
+    InsertionInfo,
+    detail_from_pydantic_error,
+    is_valid_position,
+    position_detail,
+)
+
+COPY_SUFFIX = " (Copie)"
+MSG_QUIZ_LOCKED = (
+    "Ce cours est en cours de présentation. "
+    "Terminez la séance avant de modifier ou supprimer ce quiz."
+)
+MSG_TARGET_LOCKED = (
+    "Le cours cible est en cours de présentation. Terminez la séance avant d'y copier un quiz."
+)
 
 
 class QuizService:
@@ -134,25 +149,95 @@ class QuizService:
             for item in self._quizzes.list_by_course(course_id)
         ]
 
-    def _require_not_presented(self, course_id: int) -> None:
+    def _require_not_presented(self, course_id: int, message: str = MSG_QUIZ_LOCKED) -> None:
         """An unfinished QM-14 presentation locks the course and its quizzes (CU1.7 R17-08)."""
         if self._presentations.get_unfinished(course_id) is not None:
-            raise CourseLockedError(
-                "Ce cours est en cours de présentation. "
-                "Terminez la séance avant de modifier ou supprimer ce quiz."
-            )
+            raise CourseLockedError(message)
+
+    def require_owned_quiz(
+        self, teacher_id: str, quiz_id: int
+    ) -> tuple[QuizRecord, list[QuestionRecord]]:
+        """The quiz exists (404) and its course belongs to the teacher (403)."""
+        result = self._quizzes.get_quiz(quiz_id)
+        if result is None:
+            raise QuizNotFoundError()
+        self._require_owned_course(teacher_id, result[0].course_id)
+        return result
 
     def require_editable_quiz(
         self, teacher_id: str, quiz_id: int
     ) -> tuple[QuizRecord, list[QuestionRecord]]:
         """CU1.7 controls, before the body is read: 404, 403, then 409 (course presented)."""
-        result = self._quizzes.get_quiz(quiz_id)
-        if result is None:
-            raise QuizNotFoundError()
-        quiz, _ = result
-        self._require_owned_course(teacher_id, quiz.course_id)
-        self._require_not_presented(quiz.course_id)
+        result = self.require_owned_quiz(teacher_id, quiz_id)
+        self._require_not_presented(result[0].course_id)
         return result
+
+    def duplicate_quiz(self, teacher_id: str, quiz_id: int, raw_body: Any) -> QuizDetailResponse:
+        """Copy a quiz and its questions into one of the teacher's courses (QM-30).
+
+        Controls: source 404/403, body 400, target course 404/403, target presented 409,
+        target page 400. The copy, its questions and its insertion form one transaction;
+        no session or result is copied.
+        """
+        source, _ = self.require_owned_quiz(teacher_id, quiz_id)
+        try:
+            payload = QuizDuplicateRequest.model_validate(raw_body)
+        except ValidationError as exc:
+            details = [detail_from_pydantic_error(err) for err in exc.errors()]
+            raise ValidationFailedError(details) from exc
+        target_id = (
+            payload.id_cours_cible if payload.id_cours_cible is not None else source.course_id
+        )
+        self._require_owned_course(teacher_id, target_id)
+        self._require_not_presented(target_id, MSG_TARGET_LOCKED)
+
+        with transaction(self._conn):
+            # Read again under the write lock, so the copy matches one state of the source.
+            self._require_not_presented(target_id, MSG_TARGET_LOCKED)
+            current = self._quizzes.get_quiz(quiz_id)
+            if current is None:
+                raise QuizNotFoundError()
+            quiz, questions = current
+            version = self._courses.get_active_version(target_id)
+            if version is None:
+                raise InternalStorageError("Aucune version active pour ce cours")
+            page = payload.position_apres_page
+            if page is not None and not is_valid_position(page, version.page_count):
+                message = (
+                    f"La page doit être comprise entre 1 et {version.page_count}"
+                    " (nombre de pages du cours cible)."
+                )
+                raise ValidationFailedError(
+                    [position_detail("positionApresPage", message)], message=message
+                )
+
+            copy_id = self._quizzes.create_quiz(
+                target_id, quiz.title + COPY_SUFFIX, quiz.default_duration, quiz.mode
+            )
+            for question in questions:
+                self._quizzes.add_question(
+                    copy_id,
+                    question.position,
+                    question.type,
+                    question.statement,
+                    question.duration,
+                    question.configuration,
+                )
+            if page is None and target_id == quiz.course_id and quiz.insertion_id is not None:
+                previous = next(
+                    item
+                    for item in self._courses.list_insertions_for_version(version.id)
+                    if item.id == quiz.insertion_id
+                )
+                self._courses.add_insertion_after(previous, "QUIZ", copy_id)
+            else:
+                page = page if page is not None else version.page_count
+                fingerprint = version.page_fingerprints[page - 1]
+                self._courses.add_insertion(
+                    target_id, version.id, "QUIZ", copy_id, page, fingerprint
+                )
+
+        return self.get_quiz(teacher_id, copy_id)
 
     def update_quiz(self, teacher_id: str, quiz_id: int, raw_body: Any) -> QuizDetailResponse:
         """Replace title, default duration and questions in one transaction (CU1.7).

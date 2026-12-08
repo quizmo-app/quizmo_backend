@@ -1,4 +1,4 @@
-"""HTTP routes for QM-12 quizzes and their CU1.7 update and deletion."""
+"""HTTP routes for QM-12 quizzes, their CU1.7 update and deletion, and QM-30 duplication."""
 
 import json
 from typing import Any
@@ -94,6 +94,29 @@ async def update_quiz(
     service.require_editable_quiz(teacher, id_quiz)
     raw_body = await _read_json_body(request)
     return service.update_quiz(teacher, id_quiz, raw_body)
+
+
+@router.post(
+    "/quiz/{id_quiz}/dupliquer",
+    response_model=QuizDetailResponse,
+    response_model_by_alias=True,
+    status_code=status.HTTP_201_CREATED,
+)
+async def duplicate_quiz(
+    id_quiz: int,
+    request: Request,
+    response: Response,
+    teacher: TeacherDep,
+    db: DbDep,
+) -> QuizDetailResponse:
+    """Duplicate a quiz into the same course or another course of the teacher (QM-30)."""
+    service = QuizService(db)
+    # 404 / 403 on the source quiz take precedence over a 400 on the body.
+    service.require_owned_quiz(teacher, id_quiz)
+    raw_body = await _read_json_body(request)
+    copy = service.duplicate_quiz(teacher, id_quiz, raw_body)
+    response.headers["Location"] = f"/api/quiz/{copy.id_quiz}"
+    return copy
 
 
 @router.delete("/quiz/{id_quiz}", status_code=status.HTTP_204_NO_CONTENT)

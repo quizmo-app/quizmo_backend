@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from typing import Annotated, Any, Literal
 
-from pydantic import Field
+from pydantic import ConfigDict, Field, StrictInt
 
 from app.schemas_common import (
     ApiModel,
@@ -319,6 +319,21 @@ class QuizUpdateRequest(ApiModel):
                 )
             )
         return details
+
+
+class QuizDuplicateRequest(ApiModel):
+    """Payload of ``POST /api/quiz/{id}/dupliquer`` (QM-30); both fields are optional.
+
+    Without ``idCoursCible`` the copy stays in the source course; without
+    ``positionApresPage`` it goes right after the source quiz, or at the end of the course.
+    Strict: ``true``, ``"2"`` or ``2.0`` are refused, and so is an unknown (misspelt) field,
+    which would otherwise silently send the copy to the source course.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    id_cours_cible: StrictInt | None = None
+    position_apres_page: StrictInt | None = None
 
 
 class QuestionResponse(ApiModel):
