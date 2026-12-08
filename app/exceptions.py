@@ -149,6 +149,20 @@ class PageNotFoundError(ResourceNotFoundError):
     default_message = "Page introuvable"
 
 
+class QuestionNotFoundError(ResourceNotFoundError):
+    """Unknown question (QM-26)."""
+
+    code = "QUESTION_INTROUVABLE"
+    default_message = "Question introuvable"
+
+
+class MediaNotFoundError(ResourceNotFoundError):
+    """Unknown image, or its file is missing from the storage volume (QM-26)."""
+
+    code = "IMAGE_INTROUVABLE"
+    default_message = "Image introuvable"
+
+
 class PresentationNotFoundError(ResourceNotFoundError):
     """No presentation in progress for the course."""
 
@@ -253,6 +267,25 @@ class NotPdfError(AppError):
     status_code = 415
     code = "FORMAT_NON_PDF"
     default_message = "Le fichier doit être au format PDF."
+
+
+class ImageFormatError(AppError):
+    """File signature is not one of the accepted image formats (QM-26)."""
+
+    status_code = 415
+    code = "FORMAT_IMAGE_REFUSE"
+    default_message = "Format d'image non accepté. Formats acceptés : PNG, JPEG, WebP, SVG."
+
+
+class ImageUnreadableError(AppError):
+    """Truncated or corrupted image (QM-26 RIMG-07: 415 like a refused format)."""
+
+    status_code = 415
+    code = "IMAGE_ILLISIBLE"
+    default_message = (
+        "L'image est illisible (fichier abîmé ou incomplet). "
+        "Réenregistrez-la depuis votre logiciel d'image, puis réessayez."
+    )
 
 
 class PdfUnreadableError(AppError):

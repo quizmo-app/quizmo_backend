@@ -19,6 +19,8 @@ from app.exceptions import (
     ResourceMissingError,
     TitleMissingError,
 )
+from app.medias.repository import MediaRecord, MediaRepository
+from app.medias.storage import ImageStorage
 from app.presentations.repository import PresentationRepository
 from app.schemas import (
     Alerte,
@@ -302,15 +304,29 @@ def modifier_structure(
 
 
 def supprimer_cours(
-    connexion: sqlite3.Connection, stockage: PdfStorage, enseignant: str, id_cours: int
+    connexion: sqlite3.Connection,
+    stockage: PdfStorage,
+    stockage_images: ImageStorage,
+    enseignant: str,
+    id_cours: int,
 ) -> None:
-    """Supprime le cours et tout ce qui en dépend, en base puis sur le disque."""
+    """Supprime le cours et tout ce qui en dépend, en base puis sur le disque.
+
+    Les images des questions (QM-26) partent avec le cours, sauf celles qu'une question d'un
+    autre cours utilise encore.
+    """
     depot = CourseRepository(connexion)
+    medias = MediaRepository(connexion)
     verifier_cours_modifiable(connexion, enseignant, id_cours)
+    orphelines: list[MediaRecord] = []
     try:
         with transaction(connexion):
+            utilisees = medias.medias_du_cours(id_cours)
             depot.delete_course(id_cours)
+            orphelines = [media for media in utilisees if medias.supprimer_si_orpheline(media.id)]
     except InternalStorageError as erreur:
         raise DatabaseUnavailableError() from erreur
-    # Après le COMMIT seulement : si la base échoue, les PDF du cours restent intacts.
+    # Après le COMMIT seulement : si la base échoue, les fichiers du cours restent intacts.
     stockage.delete_course(id_cours)
+    for media in orphelines:
+        stockage_images.supprimer(media.uuid)

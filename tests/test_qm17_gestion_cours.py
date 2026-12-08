@@ -17,6 +17,7 @@ from tests.conftest import TEACHER_A, TEACHER_B
 from tests.helpers import make_pdf_bytes
 
 SeedCourse = Callable[..., tuple[CourseRecord, VersionRecord]]
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'
 
 
 @pytest.fixture
@@ -581,8 +582,14 @@ def test_t16_supprimer_un_cours_deja_joue(
 ) -> None:
     # Seul cours de la base : après suppression, aucune table ne doit garder de ligne.
     cours, _ = seed_course(TEACHER_A, "Bases de données", 10)
-    add_quiz(headers_a, cours.id, 4)
+    quiz = add_quiz(headers_a, cours.id, 4)
     add_leaderboard(cours.id, 8)
+    image = client.post(
+        f"/api/questions/{quiz['questions'][0]['idQuestion']}/image",
+        files={"image": ("schema.svg", SVG, "image/svg+xml")},
+        headers=headers_a,
+    )
+    assert image.status_code == 200, image.text
     assert envoyer_version(client, cours.id, make_pdf_bytes(6), headers_a).status_code == 200
     demarrer_presentation(client, cours.id, headers_a)
     termine = client.post(f"/api/cours/{cours.id}/presentation/terminer", headers=headers_a)
@@ -596,6 +603,7 @@ def test_t16_supprimer_un_cours_deja_joue(
     restes = {t: db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables(db)}
     assert restes == dict.fromkeys(tables(db), 0)
     assert not (settings.storage_dir / str(cours.id)).exists()
+    assert not any((settings.storage_dir / "medias").iterdir())
 
 
 @pytest.mark.usefixtures("client")

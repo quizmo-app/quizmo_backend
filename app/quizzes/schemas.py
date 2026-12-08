@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
+from app.medias.schemas import ImageQuestion
 from app.schemas_common import (
     ApiModel,
     InsertionInfo,
@@ -262,6 +263,7 @@ class QuestionResponse(ApiModel):
     enonce: str
     duree: int
     configuration: dict[str, Any]
+    image: ImageQuestion | None = None  # QM-26
 
 
 class QuizDetailResponse(ApiModel):

@@ -81,6 +81,20 @@ CREATE TABLE IF NOT EXISTS presentations (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_presentations_active
     ON presentations(course_id) WHERE state <> 'TERMINEE';
+
+-- QM-26 : images des questions. Un média peut être partagé par plusieurs questions (quiz
+-- dupliqué, QM-30) ; son fichier {STORAGE_DIR}/medias/{uuid} n'est supprimé qu'une fois orphelin.
+CREATE TABLE IF NOT EXISTS medias (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    uuid TEXT NOT NULL UNIQUE,
+    mime_type TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS question_medias (
+    question_id INTEGER PRIMARY KEY REFERENCES questions(id) ON DELETE CASCADE,
+    media_id INTEGER NOT NULL REFERENCES medias(id)
+);
+CREATE INDEX IF NOT EXISTS idx_question_medias_media ON question_medias(media_id);
 """
 
 
