@@ -9,17 +9,20 @@ from app.courses.repository import CourseRepository
 from app.database import transaction
 from app.exceptions import (
     AccessDeniedError,
+    CourseLockedError,
     CourseNotFoundError,
     InternalStorageError,
     QuizNotFoundError,
     ValidationFailedError,
 )
-from app.quizzes.repository import QuizRepository
+from app.presentations.repository import PresentationRepository
+from app.quizzes.repository import QuestionRecord, QuizRecord, QuizRepository
 from app.quizzes.schemas import (
     QuestionResponse,
     QuizCreateRequest,
     QuizDetailResponse,
     QuizSummaryResponse,
+    QuizUpdateRequest,
 )
 from app.schemas_common import InsertionInfo, detail_from_pydantic_error
 
@@ -31,6 +34,7 @@ class QuizService:
         self._conn = connection
         self._courses = CourseRepository(connection)
         self._quizzes = QuizRepository(connection)
+        self._presentations = PresentationRepository(connection)
 
     def _require_owned_course(self, teacher_id: str, course_id: int) -> None:
         course = self._courses.get_course(course_id)
@@ -129,6 +133,87 @@ class QuizService:
             )
             for item in self._quizzes.list_by_course(course_id)
         ]
+
+    def _require_not_presented(self, course_id: int) -> None:
+        """An unfinished QM-14 presentation locks the course and its quizzes (CU1.7 R17-08)."""
+        if self._presentations.get_unfinished(course_id) is not None:
+            raise CourseLockedError(
+                "Ce cours est en cours de présentation. "
+                "Terminez la séance avant de modifier ou supprimer ce quiz."
+            )
+
+    def require_editable_quiz(
+        self, teacher_id: str, quiz_id: int
+    ) -> tuple[QuizRecord, list[QuestionRecord]]:
+        """CU1.7 controls, before the body is read: 404, 403, then 409 (course presented)."""
+        result = self._quizzes.get_quiz(quiz_id)
+        if result is None:
+            raise QuizNotFoundError()
+        quiz, _ = result
+        self._require_owned_course(teacher_id, quiz.course_id)
+        self._require_not_presented(quiz.course_id)
+        return result
+
+    def update_quiz(self, teacher_id: str, quiz_id: int, raw_body: Any) -> QuizDetailResponse:
+        """Replace title, default duration and questions in one transaction (CU1.7).
+
+        Questions carrying an ``idQuestion`` are updated in place, the others are added, and
+        the existing ones missing from the list are deleted. Validation runs inside the
+        transaction, so a 400 rolls it back: nothing is written on error.
+        """
+        quiz, _ = self.require_editable_quiz(teacher_id, quiz_id)
+        try:
+            payload = QuizUpdateRequest.model_validate(raw_body)
+        except ValidationError as exc:
+            details = [detail_from_pydantic_error(err) for err in exc.errors()]
+            raise ValidationFailedError(details, message="Le quiz contient des erreurs") from exc
+
+        with transaction(self._conn):
+            # Read again under the write lock: a concurrent request may have started a
+            # presentation, deleted the quiz or changed its questions in the meantime.
+            self._require_not_presented(quiz.course_id)
+            current = self._quizzes.get_quiz(quiz_id)
+            if current is None:
+                raise QuizNotFoundError()
+            existing_ids = {question.id for question in current[1]}
+            details = payload.valider(existing_ids)
+            if details:
+                raise ValidationFailedError(details, message="Le quiz contient des erreurs")
+
+            assert payload.titre is not None
+            assert payload.duree_defaut is not None
+            assert payload.questions is not None
+            kept_ids = {q.id_question for q in payload.questions if q.id_question is not None}
+
+            self._quizzes.update_quiz(quiz_id, payload.titre.strip(), payload.duree_defaut)
+            for question_id in existing_ids - kept_ids:
+                self._quizzes.delete_question(question_id)
+            for position, question in enumerate(payload.questions, start=1):
+                statement = (question.enonce or "").strip()
+                duration = question.duree or payload.duree_defaut
+                configuration = question.normalized_configuration()
+                if question.id_question is None:
+                    self._quizzes.add_question(
+                        quiz_id, position, question.type, statement, duration, configuration
+                    )
+                else:
+                    self._quizzes.update_question(
+                        question.id_question,
+                        position,
+                        question.type,
+                        statement,
+                        duration,
+                        configuration,
+                    )
+
+        return self.get_quiz(teacher_id, quiz_id)
+
+    def delete_quiz(self, teacher_id: str, quiz_id: int) -> None:
+        """Delete a quiz with its questions and its insertions in every version (CU1.7)."""
+        quiz, _ = self.require_editable_quiz(teacher_id, quiz_id)
+        with transaction(self._conn):
+            self._require_not_presented(quiz.course_id)
+            self._quizzes.delete_quiz(quiz_id)
 
     def get_quiz(self, teacher_id: str, quiz_id: int) -> QuizDetailResponse:
         """Read one quiz with its questions and correct answers."""
