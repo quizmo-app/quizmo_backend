@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS course_versions (
     is_active INTEGER NOT NULL,
     page_fingerprints TEXT NOT NULL,
     created_at TEXT NOT NULL,
+    origin TEXT NOT NULL DEFAULT 'IMPORT' CHECK (origin IN ('IMPORT', 'RESTAURATION')),
+    source_version_id INTEGER REFERENCES course_versions(id) ON DELETE SET NULL,
+    pdf_version_number INTEGER NOT NULL DEFAULT 0,
     UNIQUE (course_id, version_number)
 );
 

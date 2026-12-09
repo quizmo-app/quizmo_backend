@@ -16,7 +16,13 @@ class CourseRecord:
 
 @dataclass(frozen=True)
 class VersionRecord:
-    """One PDF version of a course."""
+    """One PDF version of a course.
+
+    ``pdf_version_number`` is the version whose ``v{n}.pdf`` file this version actually reads:
+    its own number for an imported version, or the restored source's for a ``RESTAURATION``
+    (no file is duplicated when restoring, so the file is only ever deleted once nothing
+    references it).
+    """
 
     id: int
     course_id: int
@@ -24,6 +30,9 @@ class VersionRecord:
     page_count: int
     is_active: bool
     page_fingerprints: tuple[str, ...]
+    origin: str
+    source_version_id: int | None
+    pdf_version_number: int
 
 
 @dataclass(frozen=True)

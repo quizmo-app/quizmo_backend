@@ -239,6 +239,13 @@ class NoParticipantError(ConflictError):
     )
 
 
+class VersionAlreadyCurrentError(ConflictError):
+    """Restoring a version that is already the active one (recette RR-07)."""
+
+    code = "VERSION_DEJA_COURANTE"
+    default_message = "Cette version est déjà active"
+
+
 class CourseLockedError(ConflictError):
     """Course being presented: it cannot be updated or deleted (QM-17 T13)."""
 
