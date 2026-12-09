@@ -246,6 +246,30 @@ class VersionAlreadyCurrentError(ConflictError):
     default_message = "Cette version est déjà active"
 
 
+class QuizInSessionError(ConflictError):
+    """The quiz's barème cannot change while a session of it is running (QM-24 RB-09)."""
+
+    code = "QUIZ_EN_SEANCE"
+    default_message = "Une séance de ce quiz est en cours : le barème ne peut pas être modifié"
+
+
+class QuestionsWithoutCorrectAnswerError(AppError):
+    """Switching to Noté is refused while some questions have no correct answer (QM-24 RB-07)."""
+
+    status_code = 422
+    code = "QUESTIONS_SANS_BONNE_REPONSE"
+    default_message = "Certaines questions n'ont pas de bonne réponse : impossible de noter ce quiz"
+
+    def __init__(self, question_ids: Sequence[int]) -> None:
+        super().__init__()
+        self.question_ids = tuple(question_ids)
+
+    def to_payload(self) -> dict[str, Any]:
+        payload = super().to_payload()
+        payload["questions"] = list(self.question_ids)
+        return payload
+
+
 class CourseLockedError(ConflictError):
     """Course being presented: it cannot be updated or deleted (QM-17 T13)."""
 

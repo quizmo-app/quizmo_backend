@@ -12,6 +12,8 @@ from app.exceptions import (
     CourseLockedError,
     CourseNotFoundError,
     InternalStorageError,
+    QuestionsWithoutCorrectAnswerError,
+    QuizInSessionError,
     QuizNotFoundError,
     ValidationFailedError,
 )
@@ -19,8 +21,13 @@ from app.medias.repository import MediaRepository
 from app.medias.schemas import ImageQuestion
 from app.quizzes.repository import QuizRepository
 from app.presentations.repository import PresentationRepository
+from app.presentations.service import current_running_quiz_id
+from app.quizzes.bareme import has_correct_answer
 from app.quizzes.repository import QuestionRecord, QuizRecord, QuizRepository
 from app.quizzes.schemas import (
+    BaremeResponse,
+    BaremeUpdateRequest,
+    QuestionBaremeResponse,
     QuestionResponse,
     QuizCreateRequest,
     QuizDetailResponse,
@@ -342,3 +349,72 @@ class QuizService:
                 for item in questions
             ],
         )
+
+    @staticmethod
+    def _build_bareme_response(
+        quiz: QuizRecord, questions: list[QuestionRecord]
+    ) -> BaremeResponse:
+        masked = quiz.mode == "SONDAGE"
+        return BaremeResponse(
+            id_quiz=quiz.id,
+            type=quiz.mode,
+            bonus_actif=None if masked else quiz.bonus_actif,
+            points_max=None if masked else sum(question.points for question in questions),
+            questions=[
+                QuestionBaremeResponse(
+                    id_question=question.id, points=None if masked else question.points
+                )
+                for question in questions
+            ],
+        )
+
+    def get_bareme(self, teacher_id: str, quiz_id: int) -> BaremeResponse:
+        """Read a quiz's type, bonus flag and per-question points (QM-24 RB-01)."""
+        result = self._quizzes.get_quiz(quiz_id)
+        if result is None:
+            raise QuizNotFoundError()
+        quiz, questions = result
+        self._require_owned_course(teacher_id, quiz.course_id)
+        return self._build_bareme_response(quiz, questions)
+
+    def update_bareme(
+        self, teacher_id: str, quiz_id: int, raw_body: Any
+    ) -> BaremeResponse:
+        """Validate and save a quiz's type, bonus flag and per-question points (QM-24)."""
+        result = self._quizzes.get_quiz(quiz_id)
+        if result is None:
+            raise QuizNotFoundError()
+        quiz, questions = result
+        self._require_owned_course(teacher_id, quiz.course_id)
+        if current_running_quiz_id(self._conn, quiz.course_id) == quiz.id:
+            raise QuizInSessionError()
+
+        try:
+            payload = BaremeUpdateRequest.model_validate(raw_body)
+        except ValidationError as exc:
+            details = [detail_from_pydantic_error(err) for err in exc.errors()]
+            raise ValidationFailedError(details, message="Le barème contient des erreurs") from exc
+
+        known_ids = {question.id for question in questions}
+        details = payload.valider(known_ids)
+        if details:
+            raise ValidationFailedError(details, message="Le barème contient des erreurs")
+
+        if payload.type == "NOTE":
+            missing = [
+                question.id
+                for question in questions
+                if not has_correct_answer(question.type, question.configuration)
+            ]
+            if missing:
+                raise QuestionsWithoutCorrectAnswerError(missing)
+
+        points_by_question = {item.id_question: item.points for item in payload.questions}
+        with transaction(self._conn):
+            self._quizzes.update_bareme(
+                quiz_id, payload.type, payload.bonus_actif, points_by_question
+            )
+
+        updated = self._quizzes.get_quiz(quiz_id)
+        assert updated is not None
+        return self._build_bareme_response(*updated)

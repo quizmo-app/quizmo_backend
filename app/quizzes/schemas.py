@@ -368,3 +368,72 @@ class QuizSummaryResponse(ApiModel):
     titre: str
     nb_questions: int
     apres_page: int | None = None
+
+
+MIN_POINTS = 0
+MAX_POINTS = 2000
+
+
+class QuestionBaremeInput(ApiModel):
+    """One question's points in a barème update."""
+
+    id_question: int
+    points: int = Field(ge=MIN_POINTS, le=MAX_POINTS)
+
+
+class BaremeUpdateRequest(ApiModel):
+    """Payload of ``PUT /api/quiz/{idQuiz}/bareme`` (QM-24)."""
+
+    type: Literal["NOTE", "SONDAGE"]
+    bonus_actif: bool
+    questions: list[QuestionBaremeInput] = Field(default_factory=list)
+
+    def valider(self, known_ids: set[int]) -> list[ValidationDetail]:
+        """Every quiz question must appear exactly once, and belong to this quiz (RB-05)."""
+        details: list[ValidationDetail] = []
+        seen: set[int] = set()
+        for idx, question in enumerate(self.questions):
+            champ = f"questions[{idx}].idQuestion"
+            if question.id_question not in known_ids:
+                details.append(
+                    ValidationDetail(
+                        champ=champ,
+                        code="QUESTION_INTROUVABLE",
+                        message="Cette question n'appartient pas à ce quiz",
+                    )
+                )
+            elif question.id_question in seen:
+                details.append(
+                    ValidationDetail(
+                        champ=champ,
+                        code="QUESTION_EN_DOUBLE",
+                        message="Cette question est indiquée plusieurs fois",
+                    )
+                )
+            seen.add(question.id_question)
+        if known_ids - seen:
+            details.append(
+                ValidationDetail(
+                    champ="questions",
+                    code="QUESTIONS_INCOMPLETES",
+                    message="Toutes les questions du quiz doivent avoir un barème",
+                )
+            )
+        return details
+
+
+class QuestionBaremeResponse(ApiModel):
+    """One question's points in the barème response (``null`` when masked by Sondage, RB-06)."""
+
+    id_question: int
+    points: int | None
+
+
+class BaremeResponse(ApiModel):
+    """Barème of a quiz: its type, bonus flag and per-question points."""
+
+    id_quiz: int
+    type: str
+    bonus_actif: bool | None
+    points_max: int | None
+    questions: list[QuestionBaremeResponse]
