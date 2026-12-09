@@ -177,6 +177,13 @@ class SessionNotFoundError(ResourceNotFoundError):
     default_message = "Session de quiz introuvable"
 
 
+class QuestionNotFoundError(ResourceNotFoundError):
+    """Unknown question, or one belonging to another quiz (QM-21)."""
+
+    code = "QUESTION_INTROUVABLE"
+    default_message = "Question introuvable"
+
+
 class ConflictError(AppError):
     """Base class of the 409 errors."""
 
@@ -220,6 +227,13 @@ class PresentationStateError(ConflictError):
 
     code = "PRESENTATION_ETAT_INVALIDE"
     default_message = "Action impossible dans l'état actuel de la présentation"
+
+
+class QuestionNotClosedError(ConflictError):
+    """Results are unavailable while the question is still open (QM-21 RR-05)."""
+
+    code = "QUESTION_NON_CLOSE"
+    default_message = "Cette question n'est pas encore close : pas de résultats pour l'instant"
 
 
 class SessionStateError(ConflictError):

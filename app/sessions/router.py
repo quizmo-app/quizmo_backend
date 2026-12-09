@@ -6,7 +6,11 @@ A session is created by ``POST /api/cours/{id}/presentation/quiz/lancer`` (prese
 from fastapi import APIRouter
 
 from app.dependencies import DbDep, ParticipantTokenDep, TeacherDep
-from app.sessions.schemas import ClassementResponse, SessionQuizResponse
+from app.sessions.schemas import (
+    ClassementResponse,
+    QuestionResultatsResponse,
+    SessionQuizResponse,
+)
 from app.sessions.service import SessionService
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
@@ -56,3 +60,15 @@ def consulter_classement(
 ) -> ClassementResponse:
     """Classement d'une session de quiz, du point de vue du participant authentifié."""
     return SessionService(db).consulter_classement(jeton, id_session)
+
+
+@router.get(
+    "/{id_session}/questions/{id_question}/resultats",
+    response_model=QuestionResultatsResponse,
+    response_model_by_alias=True,
+)
+def get_question_resultats(
+    id_session: int, id_question: int, teacher: TeacherDep, db: DbDep
+) -> QuestionResultatsResponse:
+    """Results of one closed question: distribution, correct answer, success rate (QM-21)."""
+    return SessionService(db).get_question_resultats(teacher, id_session, id_question)

@@ -55,3 +55,45 @@ class ClassementResponse(ApiModel):
     en_attente: bool
     top10: list[LigneClassement]
     ma_ligne: LigneClassement | None = None
+
+
+class RepartitionOptionResponse(ApiModel):
+    """QM-21 (RR-01, RR-02): how many participants picked this QCM option."""
+
+    id_option: str
+    libelle: str
+    nombre: int
+    pourcentage: int
+    correcte: bool | None
+
+
+class RepartitionPaireResponse(ApiModel):
+    """QM-21 (RR-08): percentage of answers that matched this RELIER pair right."""
+
+    gauche: str
+    droite: str
+    pourcentage: int
+
+
+class RepartitionLibreResponse(ApiModel):
+    """QM-21 (RR-09): one grouped LIBRE answer (or the trailing « Autres » bucket)."""
+
+    reponse: str
+    nombre: int
+    pourcentage: int
+    correcte: bool | None
+
+
+class QuestionResultatsResponse(ApiModel):
+    """Results of one closed question (QM-21): anonymous, no participant is ever named."""
+
+    id_question: int
+    type: str
+    enonce: str
+    nb_participants: int
+    nb_reponses: int
+    taux_reussite: int | None
+    temps_moyen: float | None
+    repartition_options: list[RepartitionOptionResponse] | None = None
+    repartition_paires: list[RepartitionPaireResponse] | None = None
+    repartition_libre: list[RepartitionLibreResponse] | None = None

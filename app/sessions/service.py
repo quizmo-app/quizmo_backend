@@ -8,18 +8,32 @@ from app.database import transaction
 from app.exceptions import (
     AccessDeniedError,
     AuthenticationError,
+    DatabaseUnavailableError,
     InvalidQuizForInsertionError,
     NoParticipantError,
+    QuestionNotClosedError,
+    QuestionNotFoundError,
     SessionNotFoundError,
     SessionStateError,
 )
 from app.quizzes.repository import QuestionRecord, QuizRepository
 from app.sessions.repository import ClassementLigne, SessionRecord, SessionRepository
+from app.sessions.resultats import (
+    repartition_libre,
+    repartition_qcm,
+    repartition_relier,
+    taux_reussite,
+    temps_moyen,
+)
 from app.sessions.schemas import (
     ClassementResponse,
     LigneClassement,
     LigneClassementResponse,
     QuestionEnCoursResponse,
+    QuestionResultatsResponse,
+    RepartitionLibreResponse,
+    RepartitionOptionResponse,
+    RepartitionPaireResponse,
     SessionQuizResponse,
 )
 
@@ -230,4 +244,59 @@ class SessionService:
             en_attente=False,
             top10=top10,
             ma_ligne=ma_ligne,
+        )
+
+    def get_question_resultats(
+        self, teacher_id: str, session_id: int, question_id: int
+    ) -> QuestionResultatsResponse:
+        """Results of one closed question of this session (QM-21)."""
+        session = self._require_owned_session(teacher_id, session_id)
+        result = self._quizzes.get_quiz(session.quiz_id)
+        assert result is not None
+        quiz, questions = result
+        question = next((item for item in questions if item.id == question_id), None)
+        if question is None:
+            raise QuestionNotFoundError()
+        if question.position > session.derniere_question_fermee:
+            raise QuestionNotClosedError()
+
+        try:
+            reponses = self._sessions.list_reponses_for_question(session.id, question_id)
+        except sqlite3.Error as exc:
+            raise DatabaseUnavailableError() from exc
+
+        masque = quiz.mode == "SONDAGE"
+        total_participants = self._sessions.count_participants(session.id)
+
+        repartition_options = repartition_paires = repartition_libre_lignes = None
+        if question.type == "QCM":
+            repartition_options = repartition_qcm(question.configuration, reponses, masque)
+        elif question.type == "RELIER":
+            repartition_paires = repartition_relier(question.configuration, reponses)
+        else:
+            repartition_libre_lignes = repartition_libre(question.configuration, reponses, masque)
+
+        return QuestionResultatsResponse(
+            id_question=question.id,
+            type=question.type,
+            enonce=question.statement,
+            nb_participants=total_participants,
+            nb_reponses=len(reponses),
+            taux_reussite=None if masque else taux_reussite(reponses, total_participants),
+            temps_moyen=None if masque else temps_moyen(reponses),
+            repartition_options=(
+                [RepartitionOptionResponse(**ligne) for ligne in repartition_options]
+                if repartition_options is not None
+                else None
+            ),
+            repartition_paires=(
+                [RepartitionPaireResponse(**ligne) for ligne in repartition_paires]
+                if repartition_paires is not None
+                else None
+            ),
+            repartition_libre=(
+                [RepartitionLibreResponse(**ligne) for ligne in repartition_libre_lignes]
+                if repartition_libre_lignes is not None
+                else None
+            ),
         )
