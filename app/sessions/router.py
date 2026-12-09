@@ -1,12 +1,12 @@
-"""HTTP routes for QM-15 quiz sessions (teacher side).
+"""HTTP routes for quiz sessions: QM-15 (teacher side) and QM-40 (classement, student side).
 
 A session is created by ``POST /api/cours/{id}/presentation/quiz/lancer`` (presentations).
 """
 
 from fastapi import APIRouter
 
-from app.dependencies import DbDep, TeacherDep
-from app.sessions.schemas import SessionQuizResponse
+from app.dependencies import DbDep, ParticipantTokenDep, TeacherDep
+from app.sessions.schemas import ClassementResponse, SessionQuizResponse
 from app.sessions.service import SessionService
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
@@ -44,3 +44,15 @@ def start_session(id_session: int, teacher: TeacherDep, db: DbDep) -> SessionQui
 def next_question(id_session: int, teacher: TeacherDep, db: DbDep) -> SessionQuizResponse:
     """Close the current question and open the next one (or finish the quiz)."""
     return SessionService(db).next_question(teacher, id_session)
+
+
+@router.get(
+    "/{id_session}/classement",
+    response_model=ClassementResponse,
+    response_model_by_alias=True,
+)
+def consulter_classement(
+    id_session: int, jeton: ParticipantTokenDep, db: DbDep
+) -> ClassementResponse:
+    """Classement d'une session de quiz, du point de vue du participant authentifié."""
+    return SessionService(db).consulter_classement(jeton, id_session)

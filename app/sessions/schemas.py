@@ -1,4 +1,4 @@
-"""Pydantic schemas for QM-15 quiz sessions (teacher side)."""
+"""Pydantic schemas for quiz sessions: QM-15 (teacher side) and QM-40 (classement)."""
 
 from pydantic import Field
 
@@ -36,3 +36,22 @@ class SessionQuizResponse(ApiModel):
     nb_questions: int
     question_courante: QuestionEnCoursResponse | None = None
     classement: list[LigneClassementResponse] = Field(default_factory=list)
+
+
+class LigneClassement(ApiModel):
+    """One ranked row seen by a participant (QM-40). Ties share the same ``rang``."""
+
+    rang: int
+    pseudo: str
+    score: int
+    est_moi: bool
+
+
+class ClassementResponse(ApiModel):
+    """Classement of a quiz session, as seen by the requesting participant (QM-40)."""
+
+    id_session: int
+    etat_session: str
+    en_attente: bool
+    top10: list[LigneClassement]
+    ma_ligne: LigneClassement | None = None

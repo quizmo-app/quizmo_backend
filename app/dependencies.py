@@ -63,6 +63,15 @@ def _extract_token(request: Request) -> str:
     raise AuthenticationError()
 
 
+def get_participant_token(request: Request) -> str:
+    """Extract a student's opaque session token (QM-40) from the Authorization header.
+
+    Unlike teachers, students have no LDAP/JWT identity: the token returned by
+    ``SessionRepository.add_participant`` *is* their identity, looked up as-is (no decoding).
+    """
+    return _extract_token(request)
+
+
 def _dev_teacher(request: Request, settings: Settings) -> str | None:
     """Teacher assumed for an anonymous request when ``QUIZMO_UTILISATEUR_DEV`` is set."""
     has_credentials = "authorization" in request.headers or any(
@@ -104,3 +113,4 @@ InsertionsDbDep = Annotated[sqlite3.Connection, Depends(get_insertions_db)]
 PdfStorageDep = Annotated[PdfStorage, Depends(get_pdf_storage)]
 TeacherDep = Annotated[str, Depends(get_current_teacher)]
 InsertionsTeacherDep = Annotated[str, Depends(get_current_teacher_qm13)]
+ParticipantTokenDep = Annotated[str, Depends(get_participant_token)]

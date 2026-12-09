@@ -80,6 +80,16 @@ def _row_to_session(row: sqlite3.Row) -> SessionRecord:
     )
 
 
+def _row_to_participant(row: sqlite3.Row) -> ParticipantRecord:
+    return ParticipantRecord(
+        id=int(row["id"]),
+        session_id=int(row["session_id"]),
+        pseudo=str(row["pseudo"]),
+        jeton=str(row["jeton"]),
+        joined_at=str(row["joined_at"]),
+    )
+
+
 class SessionRepository:
     """Data access for quiz sessions, participants and answers."""
 
@@ -152,9 +162,17 @@ class SessionRepository:
         """Close the current question and finish the session (its results are kept)."""
         self._conn.execute(
             "UPDATE quiz_sessions SET state = 'TERMINEE',"
-            " derniere_question_fermee = question_courante,"
+            " derniere_question_fermee = MAX(derniere_question_fermee, question_courante),"
             " question_ouverte_le = NULL, ended_at = ? WHERE id = ?",
             (utc_now(), session_id),
+        )
+
+    def close_question(self, session_id: int, position: int) -> None:
+        """Freeze scores up to and including ``position`` (QM-40 test/CU2.4 setup)."""
+        self._conn.execute(
+            "UPDATE quiz_sessions SET derniere_question_fermee = ?"
+            " WHERE id = ? AND derniere_question_fermee < ?",
+            (position, session_id, position),
         )
 
     def add_participant(self, session_id: int, pseudo: str) -> ParticipantRecord:
@@ -173,6 +191,14 @@ class SessionRepository:
             jeton=jeton,
             joined_at=now,
         )
+
+    def get_participant_by_token(self, jeton: str) -> ParticipantRecord | None:
+        """Resolve a participant from their access token (QM-40)."""
+        row = self._conn.execute(
+            "SELECT id, session_id, pseudo, jeton, joined_at FROM participants WHERE jeton = ?",
+            (jeton,),
+        ).fetchone()
+        return _row_to_participant(row) if row is not None else None
 
     def enregistrer_reponse(
         self, participant_id: int, question_id: int, est_correcte: bool, points: int

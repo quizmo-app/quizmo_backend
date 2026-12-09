@@ -1,4 +1,5 @@
-"""Business logic for QM-15 (CU2.2): launch, start, drive and close a live quiz session."""
+"""Business logic for quiz sessions: QM-15 (CU2.2, launch, start, drive and close a live
+session) and QM-40 (CU3.4, a participant consults the classement)."""
 
 import sqlite3
 
@@ -6,6 +7,7 @@ from app.courses.repository import CourseRepository
 from app.database import transaction
 from app.exceptions import (
     AccessDeniedError,
+    AuthenticationError,
     InvalidQuizForInsertionError,
     NoParticipantError,
     SessionNotFoundError,
@@ -14,6 +16,8 @@ from app.exceptions import (
 from app.quizzes.repository import QuestionRecord, QuizRepository
 from app.sessions.repository import ClassementLigne, SessionRecord, SessionRepository
 from app.sessions.schemas import (
+    ClassementResponse,
+    LigneClassement,
     LigneClassementResponse,
     QuestionEnCoursResponse,
     SessionQuizResponse,
@@ -47,6 +51,31 @@ def classer(lignes: list[ClassementLigne]) -> list[LigneClassementResponse]:
             score_precedent = ligne.score
         resultat.append(LigneClassementResponse(rang=rang, pseudo=ligne.pseudo, score=ligne.score))
     return resultat
+
+
+TOP = 10
+
+
+def _classer_pour(
+    lignes: list[ClassementLigne], id_moi: int
+) -> tuple[list[LigneClassement], LigneClassement | None]:
+    """QM-40 : rang de compétition (égalité = même rang, ex. 1, 2, 2, 4) ; sépare le top 10
+    de la ligne du participant courant."""
+    classees: list[LigneClassement] = []
+    ma_ligne: LigneClassement | None = None
+    for index, ligne in enumerate(lignes):
+        rang = 1 + sum(1 for autre in lignes if autre.score > ligne.score)
+        entree = LigneClassement(
+            rang=rang,
+            pseudo=ligne.pseudo,
+            score=ligne.score,
+            est_moi=ligne.id_participant == id_moi,
+        )
+        if index < TOP:
+            classees.append(entree)
+        if ligne.id_participant == id_moi:
+            ma_ligne = entree
+    return classees, ma_ligne
 
 
 class SessionService:
@@ -166,3 +195,39 @@ class SessionService:
             else:
                 self._sessions.end_session(session.id)
         return self.get_state(teacher_id, session_id)
+
+    # --- Student route (QM-40) --------------------------------------------------------------
+
+    def consulter_classement(self, jeton: str, id_session: int) -> ClassementResponse:
+        """Le classement vu par le participant propriétaire de ``jeton`` (RC-01 à RC-07, RC-09).
+
+        Droits (RC-10) : jeton inconnu → 401 ; session inconnue → 404 ; jeton d'une autre
+        session → 403.
+        """
+        moi = self._sessions.get_participant_by_token(jeton)
+        if moi is None:
+            raise AuthenticationError()
+        session = self._sessions.get_session(id_session)
+        if session is None:
+            raise SessionNotFoundError()
+        if moi.session_id != id_session:
+            raise AccessDeniedError()
+
+        if session.derniere_question_fermee == 0:
+            # RC-02 : aucune question fermée, rien à classer.
+            return ClassementResponse(
+                id_session=session.id,
+                etat_session=session.state,
+                en_attente=True,
+                top10=[],
+                ma_ligne=None,
+            )
+
+        top10, ma_ligne = _classer_pour(self._sessions.classement(id_session), moi.id)
+        return ClassementResponse(
+            id_session=session.id,
+            etat_session=session.state,
+            en_attente=False,
+            top10=top10,
+            ma_ligne=ma_ligne,
+        )
