@@ -8,9 +8,11 @@ the waiting room, cancellation and the current question. Joining a session and a
 Write methods must run inside the caller's ``transaction()`` block.
 """
 
+import json
 import secrets
 import sqlite3
 from dataclasses import dataclass
+from typing import Any
 
 from app.database import inserted_id, utc_now
 
@@ -57,6 +59,18 @@ class ClassementLigne:
     id_participant: int
     pseudo: str
     score: int
+
+
+@dataclass(frozen=True)
+class ReponseRecord:
+    """One participant's scored answer to one question (QM-21)."""
+
+    participant_id: int
+    question_id: int
+    est_correcte: bool
+    points: int
+    contenu: Any
+    secondes_ecoulees: float | None
 
 
 def generer_code() -> str:
@@ -175,14 +189,64 @@ class SessionRepository:
         )
 
     def enregistrer_reponse(
-        self, participant_id: int, question_id: int, est_correcte: bool, points: int
+        self,
+        participant_id: int,
+        question_id: int,
+        est_correcte: bool,
+        points: int,
+        contenu: Any = None,
+        secondes_ecoulees: float | None = None,
     ) -> None:
-        """Record one scored answer (CU2.3 / CU2.4 setup; points from ``bareme``)."""
+        """Record one scored answer (CU2.3 / CU2.4 setup; points from ``bareme``).
+
+        ``contenu`` is the raw submitted answer (QM-21 results): a list of option ids for QCM,
+        a ``{gauche: droite}`` mapping for RELIER, or the submitted text for LIBRE.
+        """
         self._conn.execute(
-            "INSERT INTO reponses (participant_id, question_id, est_correcte, points, submitted_at)"
-            " VALUES (?, ?, ?, ?, ?)",
-            (participant_id, question_id, 1 if est_correcte else 0, points, utc_now()),
+            "INSERT INTO reponses"
+            " (participant_id, question_id, est_correcte, points,"
+            "  contenu, secondes_ecoulees, submitted_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                participant_id,
+                question_id,
+                1 if est_correcte else 0,
+                points,
+                json.dumps(contenu) if contenu is not None else None,
+                secondes_ecoulees,
+                utc_now(),
+            ),
         )
+
+    def list_reponses_for_question(
+        self, session_id: int, question_id: int
+    ) -> list[ReponseRecord]:
+        """Every answer given to ``question_id`` within ``session_id`` (QM-21)."""
+        rows = self._conn.execute(
+            """
+            SELECT r.participant_id, r.question_id, r.est_correcte, r.points,
+                   r.contenu, r.secondes_ecoulees
+            FROM reponses r
+            JOIN participants p ON p.id = r.participant_id
+            WHERE p.session_id = ? AND r.question_id = ?
+            """,
+            (session_id, question_id),
+        ).fetchall()
+        return [
+            ReponseRecord(
+                participant_id=int(row["participant_id"]),
+                question_id=int(row["question_id"]),
+                est_correcte=bool(row["est_correcte"]),
+                points=int(row["points"]),
+                contenu=json.loads(row["contenu"]) if row["contenu"] is not None else None,
+                secondes_ecoulees=(
+                    float(row["secondes_ecoulees"])
+                    if row["secondes_ecoulees"] is not None
+                    else None
+                ),
+            )
+            for row in rows
+        ]
 
     def classement(self, session_id: int) -> list[ClassementLigne]:
         """Participants of a session ordered by score (desc), ties broken by join order."""

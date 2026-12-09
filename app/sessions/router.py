@@ -6,7 +6,7 @@ A session is created by ``POST /api/cours/{id}/presentation/quiz/lancer`` (prese
 from fastapi import APIRouter
 
 from app.dependencies import DbDep, TeacherDep
-from app.sessions.schemas import SessionQuizResponse
+from app.sessions.schemas import QuestionResultatsResponse, SessionQuizResponse
 from app.sessions.service import SessionService
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
@@ -44,3 +44,15 @@ def start_session(id_session: int, teacher: TeacherDep, db: DbDep) -> SessionQui
 def next_question(id_session: int, teacher: TeacherDep, db: DbDep) -> SessionQuizResponse:
     """Close the current question and open the next one (or finish the quiz)."""
     return SessionService(db).next_question(teacher, id_session)
+
+
+@router.get(
+    "/{id_session}/questions/{id_question}/resultats",
+    response_model=QuestionResultatsResponse,
+    response_model_by_alias=True,
+)
+def get_question_resultats(
+    id_session: int, id_question: int, teacher: TeacherDep, db: DbDep
+) -> QuestionResultatsResponse:
+    """Results of one closed question: distribution, correct answer, success rate (QM-21)."""
+    return SessionService(db).get_question_resultats(teacher, id_session, id_question)

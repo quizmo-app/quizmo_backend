@@ -119,6 +119,8 @@ CREATE TABLE IF NOT EXISTS reponses (
     question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
     est_correcte INTEGER NOT NULL,
     points INTEGER NOT NULL,
+    contenu TEXT,
+    secondes_ecoulees REAL,
     submitted_at TEXT NOT NULL,
     UNIQUE (participant_id, question_id)
 );
