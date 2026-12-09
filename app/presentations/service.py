@@ -26,6 +26,8 @@ from app.presentations.schemas import (
     PositionJumpRequest,
 )
 from app.schemas_common import position_detail
+from app.sessions.repository import SessionRepository
+from app.sessions.service import SessionService
 
 
 def _page_url(course_id: int, version_number: int, page_number: int) -> str:
@@ -156,13 +158,14 @@ class PresentationService:
                 raise InternalStorageError("Version de présentation introuvable")
             if not self._storage.exists(course_id, version.version_number):
                 raise PdfUnavailableError()
-            if existing.state == "INTERROMPUE":
-                with transaction(self._conn):
-                    self._presentations.update_state(existing.id, "EN_PRESENTATION")
-                existing = replace(existing, state="EN_PRESENTATION")
             elements = _build_elements(
                 course.id, version, self._courses.list_insertions_for_version(version.id)
             )
+            if existing.state == "INTERROMPUE":
+                resumed_state = self._state_after_interruption(existing, elements)
+                with transaction(self._conn):
+                    self._presentations.update_state(existing.id, resumed_state)
+                existing = replace(existing, state=resumed_state)
             return self._build_response(course, existing, version, elements)
 
         version = self._courses.get_active_version(course_id)
@@ -228,15 +231,46 @@ class PresentationService:
         return self._build_response(course, presentation, version, elements)
 
     def launch_quiz(self, teacher_id: str, course_id: int) -> PlanPresentationResponse:
-        """Transition from ``EN_PRESENTATION`` on a QUIZ element to ``QUIZ_EN_COURS``."""
+        """Open (or resume) the session of the quiz element and switch to ``QUIZ_EN_COURS``.
+
+        Relaunching while the quiz is running returns the same session and code (QM-15 RL09).
+        """
         course, presentation, version, elements = self._require_unfinished(teacher_id, course_id)
         current = elements[presentation.current_position - 1]
-        if presentation.state != "EN_PRESENTATION" or current.type != "QUIZ":
+        if (
+            presentation.state not in ("EN_PRESENTATION", "QUIZ_EN_COURS")
+            or current.type != "QUIZ"
+            or current.id_quiz is None
+        ):
             raise PresentationStateError()
+        sessions = SessionService(self._conn)
         with transaction(self._conn):
+            session = sessions.launch(current.id_quiz)
             self._presentations.update_state(presentation.id, "QUIZ_EN_COURS")
         presentation = replace(presentation, state="QUIZ_EN_COURS")
-        return self._build_response(course, presentation, version, elements)
+        response = self._build_response(course, presentation, version, elements)
+        return response.model_copy(update={"session": sessions.describe(session)})
+
+    def _state_after_interruption(
+        self, presentation: PresentationRecord, elements: list[PlanElementResponse]
+    ) -> str:
+        """A quiz whose session is still active resumes running (QM-15); otherwise the slides."""
+        current = elements[presentation.current_position - 1]
+        if (
+            current.id_quiz is not None
+            and SessionRepository(self._conn).get_active_for_quiz(current.id_quiz) is not None
+        ):
+            return "QUIZ_EN_COURS"
+        return "EN_PRESENTATION"
+
+    def _close_running_quiz_session(
+        self, presentation: PresentationRecord, elements: list[PlanElementResponse]
+    ) -> None:
+        """Inside a transaction: close the session of the quiz being run, even if the
+        presentation was interrupted meanwhile (QM-15)."""
+        current = elements[presentation.current_position - 1]
+        if presentation.state in ("QUIZ_EN_COURS", "INTERROMPUE") and current.id_quiz is not None:
+            SessionService(self._conn).close_active(current.id_quiz)
 
     def close_quiz(self, teacher_id: str, course_id: int) -> PlanPresentationResponse:
         """Close the running quiz and return to ``EN_PRESENTATION`` on the quiz element."""
@@ -244,6 +278,7 @@ class PresentationService:
         if presentation.state != "QUIZ_EN_COURS":
             raise PresentationStateError()
         with transaction(self._conn):
+            self._close_running_quiz_session(presentation, elements)
             self._presentations.update_state(presentation.id, "EN_PRESENTATION")
         presentation = replace(presentation, state="EN_PRESENTATION")
         return self._build_response(course, presentation, version, elements)
@@ -261,6 +296,7 @@ class PresentationService:
         course, presentation, version, elements = self._require_unfinished(teacher_id, course_id)
         ended_at = utc_now()
         with transaction(self._conn):
+            self._close_running_quiz_session(presentation, elements)
             self._presentations.update_state(presentation.id, "TERMINEE", ended_at=ended_at)
         presentation = replace(presentation, state="TERMINEE", ended_at=ended_at)
         return self._build_response(course, presentation, version, elements)

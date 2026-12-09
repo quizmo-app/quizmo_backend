@@ -156,6 +156,13 @@ class PresentationNotFoundError(ResourceNotFoundError):
     default_message = "Aucune présentation en cours pour ce cours"
 
 
+class SessionNotFoundError(ResourceNotFoundError):
+    """Unknown quiz session (QM-40, QM-15)."""
+
+    code = "SESSION_INTROUVABLE"
+    default_message = "Session de quiz introuvable"
+
+
 class ConflictError(AppError):
     """Base class of the 409 errors."""
 
@@ -199,6 +206,23 @@ class PresentationStateError(ConflictError):
 
     code = "PRESENTATION_ETAT_INVALIDE"
     default_message = "Action impossible dans l'état actuel de la présentation"
+
+
+class SessionStateError(ConflictError):
+    """The requested action is not allowed in the current quiz session state (QM-15)."""
+
+    code = "SESSION_ETAT_INVALIDE"
+    default_message = "Action impossible dans l'état actuel de la session de quiz"
+
+
+class NoParticipantError(ConflictError):
+    """Quiz started while nobody has joined the waiting room (QM-15 RL04)."""
+
+    code = "AUCUN_PARTICIPANT"
+    default_message = (
+        "Aucun étudiant n'a rejoint le quiz. "
+        "Attendez qu'au moins un participant soit connecté avant de démarrer."
+    )
 
 
 class CourseLockedError(ConflictError):

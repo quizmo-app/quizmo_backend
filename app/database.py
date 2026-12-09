@@ -81,6 +81,47 @@ CREATE TABLE IF NOT EXISTS presentations (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_presentations_active
     ON presentations(course_id) WHERE state <> 'TERMINEE';
+
+-- Séances de quiz : tables reprises de QM-40 (feature/qm-40-consulter-classement), complétées
+-- par QM-15 (CU2.2) : code d'accès, salle d'attente, annulation, question courante et chrono.
+-- Une seule séance active (SALLE_ATTENTE ou EN_COURS) par quiz ; un code n'est utilisable que
+-- tant que sa séance est active.
+CREATE TABLE IF NOT EXISTS quiz_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    quiz_id INTEGER NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
+    code TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'SALLE_ATTENTE'
+        CHECK (state IN ('SALLE_ATTENTE', 'EN_COURS', 'TERMINEE', 'ANNULEE')),
+    question_courante INTEGER NOT NULL DEFAULT 0,
+    question_ouverte_le TEXT,
+    derniere_question_fermee INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT NOT NULL,
+    ended_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_quiz_sessions_code_active
+    ON quiz_sessions(code) WHERE state IN ('SALLE_ATTENTE', 'EN_COURS');
+CREATE UNIQUE INDEX IF NOT EXISTS uq_quiz_sessions_quiz_active
+    ON quiz_sessions(quiz_id) WHERE state IN ('SALLE_ATTENTE', 'EN_COURS');
+
+CREATE TABLE IF NOT EXISTS participants (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES quiz_sessions(id) ON DELETE CASCADE,
+    pseudo TEXT NOT NULL,
+    jeton TEXT NOT NULL UNIQUE,
+    joined_at TEXT NOT NULL,
+    UNIQUE (session_id, pseudo)
+);
+CREATE INDEX IF NOT EXISTS idx_participants_jeton ON participants(jeton);
+
+CREATE TABLE IF NOT EXISTS reponses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+    question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+    est_correcte INTEGER NOT NULL,
+    points INTEGER NOT NULL,
+    submitted_at TEXT NOT NULL,
+    UNIQUE (participant_id, question_id)
+);
 """
 
 
