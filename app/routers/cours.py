@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
 
 from app.dependencies import InsertionsDbDep, PdfStorageDep, TeacherDep
+from app.medias.router import ImageStorageDep
 from app.schemas import (
     CoursDetail,
     CoursImporte,
@@ -81,8 +82,12 @@ def modifier_structure(
 
 @router.delete("/{id_cours}", status_code=204, dependencies=[COURS_MODIFIABLE])
 def supprimer_cours(
-    id_cours: int, enseignant: TeacherDep, db: Db, stockage: PdfStorageDep
+    id_cours: int,
+    enseignant: TeacherDep,
+    db: Db,
+    stockage: PdfStorageDep,
+    stockage_images: ImageStorageDep,
 ) -> Response:
     """Supprimer un cours, ses versions, quiz, leaderboards, insertions et séances (QM-17)."""
-    service_cours.supprimer_cours(db, stockage, enseignant, id_cours)
+    service_cours.supprimer_cours(db, stockage, stockage_images, enseignant, id_cours)
     return Response(status_code=204)

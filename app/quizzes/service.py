@@ -15,6 +15,9 @@ from app.exceptions import (
     QuizNotFoundError,
     ValidationFailedError,
 )
+from app.medias.repository import MediaRepository
+from app.medias.schemas import ImageQuestion
+from app.quizzes.repository import QuizRepository
 from app.presentations.repository import PresentationRepository
 from app.quizzes.repository import QuestionRecord, QuizRecord, QuizRepository
 from app.quizzes.schemas import (
@@ -307,6 +310,7 @@ class QuizService:
             raise QuizNotFoundError()
         quiz, questions = result
         self._require_owned_course(teacher_id, quiz.course_id)
+        images = MediaRepository(self._conn).medias_du_quiz(quiz.id)
         insertion = None
         if (
             quiz.insertion_id is not None
@@ -333,6 +337,7 @@ class QuizService:
                     enonce=item.statement,
                     duree=item.duration,
                     configuration=item.configuration,
+                    image=ImageQuestion.depuis(images[item.id]) if item.id in images else None,
                 )
                 for item in questions
             ],

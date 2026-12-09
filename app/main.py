@@ -12,6 +12,7 @@ from app.config import Settings
 from app.database import init_db
 from app.exceptions import register_exception_handlers
 from app.insertions.router import router as insertions_router
+from app.medias.router import router as medias_router
 from app.presentations.router import router as presentations_router
 from app.quizzes.router import router as quizzes_router
 from app.routers import cours
@@ -63,6 +64,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(presentations_router, prefix="/cours")
     application.include_router(presentations_router, prefix="/api/cours")
     application.include_router(cours.router)
+    application.include_router(medias_router)
     application.include_router(sessions_router)
 
     @application.get("/", response_model=MessageResponse, tags=["root"])
