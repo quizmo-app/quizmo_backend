@@ -17,6 +17,14 @@ def qcm_est_correct(configuration: dict[str, Any], choix: Collection[str]) -> bo
     return set(choix) == bonnes
 
 
+def choix_valides(configuration: dict[str, Any], choix: list[str]) -> bool:
+    """Whether a QCM answer can be scored (QM-7); otherwise it is refused, not counted wrong."""
+    ids = {str(option["id"]) for option in configuration.get("options", [])}
+    if not choix or len(set(choix)) != len(choix) or not set(choix) <= ids:
+        return False
+    return bool(configuration.get("choixMultiple", False)) or len(choix) == 1
+
+
 def calculer_points(est_correcte: bool, secondes_ecoulees: float, duree: int) -> int:
     """Points for one answer given ``secondes_ecoulees`` since the question opened."""
     if not est_correcte or not 0 <= secondes_ecoulees <= duree:

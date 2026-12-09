@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from typing import Annotated
 
 from fastapi import Depends, Request
+from fastapi.requests import HTTPConnection
 
 from app.auth.jwt_handler import decode_access_token
 from app.config import Settings
@@ -49,7 +50,7 @@ def get_pdf_storage(settings: Annotated[Settings, Depends(get_settings)]) -> Pdf
     return PdfStorage(settings.storage_dir)
 
 
-def _extract_token(request: Request) -> str:
+def _extract_token(request: HTTPConnection) -> str:
     authorization = request.headers.get("authorization")
     if authorization is not None:
         scheme, _, credentials = authorization.partition(" ")
@@ -63,7 +64,16 @@ def _extract_token(request: Request) -> str:
     raise AuthenticationError()
 
 
-def _dev_teacher(request: Request, settings: Settings) -> str | None:
+def get_participant_token(request: Request) -> str:
+    """Extract a student's opaque session token (QM-40) from the Authorization header.
+
+    Unlike teachers, students have no LDAP/JWT identity: the token returned by
+    ``SessionRepository.add_participant`` *is* their identity, looked up as-is (no decoding).
+    """
+    return _extract_token(request)
+
+
+def _dev_teacher(request: HTTPConnection, settings: Settings) -> str | None:
     """Teacher assumed for an anonymous request when ``QUIZMO_UTILISATEUR_DEV`` is set."""
     has_credentials = "authorization" in request.headers or any(
         request.cookies.get(name) for name in COOKIE_NAMES
@@ -72,10 +82,10 @@ def _dev_teacher(request: Request, settings: Settings) -> str | None:
 
 
 def get_current_teacher(
-    request: Request,
+    request: HTTPConnection,
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> str:
-    """Authenticate the teacher via Bearer header or httpOnly cookie."""
+    """Authenticate the teacher via Bearer header or httpOnly cookie (HTTP or WebSocket)."""
     dev_teacher = _dev_teacher(request, settings)
     if dev_teacher:
         return dev_teacher
@@ -104,3 +114,4 @@ InsertionsDbDep = Annotated[sqlite3.Connection, Depends(get_insertions_db)]
 PdfStorageDep = Annotated[PdfStorage, Depends(get_pdf_storage)]
 TeacherDep = Annotated[str, Depends(get_current_teacher)]
 InsertionsTeacherDep = Annotated[str, Depends(get_current_teacher_qm13)]
+ParticipantTokenDep = Annotated[str, Depends(get_participant_token)]

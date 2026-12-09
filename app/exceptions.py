@@ -177,6 +177,13 @@ class SessionNotFoundError(ResourceNotFoundError):
     default_message = "Session de quiz introuvable"
 
 
+class QuestionNotFoundError(ResourceNotFoundError):
+    """Unknown question, or one belonging to another quiz (QM-21)."""
+
+    code = "QUESTION_INTROUVABLE"
+    default_message = "Question introuvable"
+
+
 class ConflictError(AppError):
     """Base class of the 409 errors."""
 
@@ -222,6 +229,13 @@ class PresentationStateError(ConflictError):
     default_message = "Action impossible dans l'état actuel de la présentation"
 
 
+class QuestionNotClosedError(ConflictError):
+    """Results are unavailable while the question is still open (QM-21 RR-05)."""
+
+    code = "QUESTION_NON_CLOSE"
+    default_message = "Cette question n'est pas encore close : pas de résultats pour l'instant"
+
+
 class SessionStateError(ConflictError):
     """The requested action is not allowed in the current quiz session state (QM-15)."""
 
@@ -237,6 +251,66 @@ class NoParticipantError(ConflictError):
         "Aucun étudiant n'a rejoint le quiz. "
         "Attendez qu'au moins un participant soit connecté avant de démarrer."
     )
+
+
+class VersionAlreadyCurrentError(ConflictError):
+    """Restoring a version that is already the active one (recette RR-07)."""
+
+    code = "VERSION_DEJA_COURANTE"
+    default_message = "Cette version est déjà active"
+
+
+class QuizInSessionError(ConflictError):
+    """The quiz's barème cannot change while a session of it is running (QM-24 RB-09)."""
+
+    code = "QUIZ_EN_SEANCE"
+    default_message = "Une séance de ce quiz est en cours : le barème ne peut pas être modifié"
+
+
+class QuestionsWithoutCorrectAnswerError(AppError):
+    """Switching to Noté is refused while some questions have no correct answer (QM-24 RB-07)."""
+
+    status_code = 422
+    code = "QUESTIONS_SANS_BONNE_REPONSE"
+    default_message = "Certaines questions n'ont pas de bonne réponse : impossible de noter ce quiz"
+
+    def __init__(self, question_ids: Sequence[int]) -> None:
+        super().__init__()
+        self.question_ids = tuple(question_ids)
+
+    def to_payload(self) -> dict[str, Any]:
+        payload = super().to_payload()
+        payload["questions"] = list(self.question_ids)
+        return payload
+
+
+class QuestionNotOpenError(ConflictError):
+    """Answer to a question that is not the one being played (QM-7)."""
+
+    code = "QUESTION_NON_OUVERTE"
+    default_message = "Cette question n'est pas ouverte : attendez que l'enseignant la lance."
+
+
+class AnswerTooLateError(ConflictError):
+    """Answer received after the server timer or the closing of the question (QM-7 RP04)."""
+
+    code = "REPONSE_HORS_DELAI"
+    default_message = "Le temps est écoulé : votre réponse n'a pas été prise en compte."
+
+
+class AnswerAlreadySentError(ConflictError):
+    """Second answer of a participant to the same question (QM-7 RP03)."""
+
+    code = "REPONSE_DEJA_ENVOYEE"
+    default_message = "Vous avez déjà répondu à cette question : seule la première réponse compte."
+
+
+class InvalidChoiceError(AppError):
+    """Answer whose choices do not fit the question (QM-7)."""
+
+    status_code = 400
+    code = "CHOIX_INVALIDE"
+    default_message = "Réponse invalide : choisissez parmi les propositions de la question."
 
 
 class CourseLockedError(ConflictError):

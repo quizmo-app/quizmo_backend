@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS course_versions (
     is_active INTEGER NOT NULL,
     page_fingerprints TEXT NOT NULL,
     created_at TEXT NOT NULL,
+    origin TEXT NOT NULL DEFAULT 'IMPORT' CHECK (origin IN ('IMPORT', 'RESTAURATION')),
+    source_version_id INTEGER REFERENCES course_versions(id) ON DELETE SET NULL,
+    pdf_version_number INTEGER NOT NULL DEFAULT 0,
     UNIQUE (course_id, version_number)
 );
 
@@ -34,7 +37,8 @@ CREATE TABLE IF NOT EXISTS quizzes (
     course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
     mode TEXT NOT NULL DEFAULT 'NOTE',
-    default_duration INTEGER NOT NULL
+    default_duration INTEGER NOT NULL,
+    bonus_actif INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS questions (
@@ -44,7 +48,8 @@ CREATE TABLE IF NOT EXISTS questions (
     type TEXT NOT NULL,
     statement TEXT NOT NULL,
     duration INTEGER NOT NULL,
-    configuration TEXT NOT NULL
+    configuration TEXT NOT NULL,
+    points INTEGER NOT NULL DEFAULT 1000
 );
 
 CREATE TABLE IF NOT EXISTS leaderboards (
@@ -132,6 +137,8 @@ CREATE TABLE IF NOT EXISTS reponses (
     question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
     est_correcte INTEGER NOT NULL,
     points INTEGER NOT NULL,
+    contenu TEXT,
+    secondes_ecoulees REAL,
     submitted_at TEXT NOT NULL,
     UNIQUE (participant_id, question_id)
 );

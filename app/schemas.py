@@ -39,6 +39,8 @@ class CoursDetail(ApiModel):
     version: int
     id_version: int
     nb_pages: int
+    origine: str
+    id_version_source: int | None = None
     insertions: list[InsertionCours]
 
 

@@ -19,6 +19,7 @@ class QuestionRecord:
     statement: str
     duration: int
     configuration: dict[str, Any]
+    points: int
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,7 @@ class QuizRecord:
     title: str
     mode: str
     default_duration: int
+    bonus_actif: bool
     insertion_id: int | None
     version_id: int | None
     after_page: int | None
@@ -86,6 +88,20 @@ class QuizRepository:
             statement=statement,
             duration=duration,
             configuration=configuration,
+            points=1000,
+        )
+
+    def update_bareme(
+        self, quiz_id: int, mode: str, bonus_actif: bool, points_by_question: dict[int, int]
+    ) -> None:
+        """Persist the quiz's type/bonus and each question's points (QM-24)."""
+        self._conn.execute(
+            "UPDATE quizzes SET mode = ?, bonus_actif = ? WHERE id = ?",
+            (mode, 1 if bonus_actif else 0, quiz_id),
+        )
+        self._conn.executemany(
+            "UPDATE questions SET points = ? WHERE id = ?",
+            [(points, question_id) for question_id, points in points_by_question.items()],
         )
 
     def update_quiz(self, quiz_id: int, title: str, default_duration: int) -> None:
@@ -151,7 +167,7 @@ class QuizRepository:
         quiz_row = self._conn.execute(
             """
             SELECT
-                q.id, q.course_id, q.title, q.mode, q.default_duration,
+                q.id, q.course_id, q.title, q.mode, q.default_duration, q.bonus_actif,
                 i.id AS insertion_id, i.id_version AS version_id, i.apres_page AS after_page
             FROM quizzes q
             LEFT JOIN course_versions v ON v.course_id = q.course_id AND v.is_active = 1
@@ -163,7 +179,7 @@ class QuizRepository:
         if quiz_row is None:
             return None
         question_rows = self._conn.execute(
-            "SELECT id, quiz_id, position, type, statement, duration, configuration"
+            "SELECT id, quiz_id, position, type, statement, duration, configuration, points"
             " FROM questions WHERE quiz_id = ? ORDER BY position ASC",
             (quiz_id,),
         ).fetchall()
@@ -173,6 +189,7 @@ class QuizRepository:
             title=str(quiz_row["title"]),
             mode=str(quiz_row["mode"]),
             default_duration=int(quiz_row["default_duration"]),
+            bonus_actif=bool(quiz_row["bonus_actif"]),
             insertion_id=(
                 int(quiz_row["insertion_id"]) if quiz_row["insertion_id"] is not None else None
             ),
@@ -192,6 +209,7 @@ class QuizRepository:
                 statement=str(row["statement"]),
                 duration=int(row["duration"]),
                 configuration=json.loads(str(row["configuration"])),
+                points=int(row["points"]),
             )
             for row in question_rows
         ]

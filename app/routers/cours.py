@@ -72,6 +72,14 @@ def nouvelle_version(
     )
 
 
+@router.post("/{id_cours}/versions/{id_version}/restore", dependencies=[COURS_MODIFIABLE])
+def restaurer_version(
+    id_cours: int, id_version: int, enseignant: TeacherDep, db: Db, stockage: PdfStorageDep
+) -> CoursDetail:
+    """Restaurer une ancienne version du cours : copie devenant la version courante."""
+    return service_cours.restaurer_version(db, stockage, enseignant, id_cours, id_version)
+
+
 @router.put("/{id_cours}/structure", dependencies=[COURS_MODIFIABLE])
 def modifier_structure(
     id_cours: int, positions: list[PositionInsertion], enseignant: TeacherDep, db: Db
