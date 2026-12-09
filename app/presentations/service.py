@@ -92,6 +92,20 @@ def _build_elements(
     return with_preload
 
 
+def current_running_quiz_id(connection: sqlite3.Connection, course_id: int) -> int | None:
+    """Id of the quiz currently playing (``QUIZ_EN_COURS``) in this course, if any (QM-24 RB-09)."""
+    presentation = PresentationRepository(connection).get_unfinished(course_id)
+    if presentation is None or presentation.state != "QUIZ_EN_COURS":
+        return None
+    courses = CourseRepository(connection)
+    version = courses.get_version_by_id(presentation.version_id)
+    if version is None:
+        return None
+    elements = _build_elements(course_id, version, courses.list_insertions_for_version(version.id))
+    current = elements[presentation.current_position - 1]
+    return current.id_quiz if current.type == "QUIZ" else None
+
+
 class PresentationService:
     """Course presentation lifecycle, navigation, and protected page access."""
 

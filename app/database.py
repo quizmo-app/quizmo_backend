@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS quizzes (
     course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
     mode TEXT NOT NULL DEFAULT 'NOTE',
-    default_duration INTEGER NOT NULL
+    default_duration INTEGER NOT NULL,
+    bonus_actif INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS questions (
@@ -44,7 +45,8 @@ CREATE TABLE IF NOT EXISTS questions (
     type TEXT NOT NULL,
     statement TEXT NOT NULL,
     duration INTEGER NOT NULL,
-    configuration TEXT NOT NULL
+    configuration TEXT NOT NULL,
+    points INTEGER NOT NULL DEFAULT 1000
 );
 
 CREATE TABLE IF NOT EXISTS leaderboards (
