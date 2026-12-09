@@ -2,15 +2,18 @@
 
 Tables and ``add_participant`` / ``enregistrer_reponse`` / ``classement`` come from QM-40
 (``feature/qm-40-consulter-classement``). QM-15 (CU2.2, launch a quiz) adds the access code,
-the waiting room, cancellation and the current question. Joining a session and answering
-(CU2.3 / CU2.4) still have no HTTP route: their repository methods only let tests set up state.
+the waiting room, cancellation and the current question. QM-7 adds closing a question and the
+students' answers (sent over the session WebSocket). Joining a session (CU2.3) still has no HTTP
+route: ``add_participant`` only lets tests set up state.
 
 Write methods must run inside the caller's ``transaction()`` block.
 """
 
+import json
 import secrets
 import sqlite3
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 from app.database import inserted_id, utc_now
 
@@ -57,6 +60,21 @@ class ClassementLigne:
     id_participant: int
     pseudo: str
     score: int
+
+
+@dataclass(frozen=True)
+class ReponseRecord:
+    """One participant's answer to one question of a session (QM-7)."""
+
+    participant_id: int
+    est_correcte: bool
+    points: int
+    choix: list[str]
+
+
+def horodatage_precis() -> str:
+    """Current UTC time to the microsecond: the server timer of a question (QM-7 RP05)."""
+    return datetime.now(timezone.utc).isoformat()
 
 
 def generer_code() -> str:
@@ -132,13 +150,26 @@ class SessionRepository:
         ).fetchone()
         return int(row["n"])
 
+    def start(self, session_id: int) -> None:
+        """Leave the waiting room; questions are then opened one by one (QM-7)."""
+        self._conn.execute(
+            "UPDATE quiz_sessions SET state = 'EN_COURS' WHERE id = ?", (session_id,)
+        )
+
     def open_question(self, session_id: int, position: int) -> None:
         """Close the current question, open ``position`` and start its timer."""
         self._conn.execute(
             "UPDATE quiz_sessions SET state = 'EN_COURS',"
             " derniere_question_fermee = question_courante,"
             " question_courante = ?, question_ouverte_le = ? WHERE id = ?",
-            (position, utc_now(), session_id),
+            (position, horodatage_precis(), session_id),
+        )
+
+    def close_question(self, session_id: int) -> None:
+        """Close the current question; its opening time is kept to describe it (QM-7)."""
+        self._conn.execute(
+            "UPDATE quiz_sessions SET derniere_question_fermee = question_courante WHERE id = ?",
+            (session_id,),
         )
 
     def cancel(self, session_id: int) -> None:
@@ -174,15 +205,70 @@ class SessionRepository:
             joined_at=now,
         )
 
-    def enregistrer_reponse(
-        self, participant_id: int, question_id: int, est_correcte: bool, points: int
-    ) -> None:
-        """Record one scored answer (CU2.3 / CU2.4 setup; points from ``bareme``)."""
-        self._conn.execute(
-            "INSERT INTO reponses (participant_id, question_id, est_correcte, points, submitted_at)"
-            " VALUES (?, ?, ?, ?, ?)",
-            (participant_id, question_id, 1 if est_correcte else 0, points, utc_now()),
+    def get_participant_by_jeton(self, jeton: str) -> ParticipantRecord | None:
+        """The student holding ``jeton`` (QM-7: identifies a student's WebSocket)."""
+        row = self._conn.execute(
+            "SELECT id, session_id, pseudo, jeton, joined_at FROM participants WHERE jeton = ?",
+            (jeton,),
+        ).fetchone()
+        if row is None:
+            return None
+        return ParticipantRecord(
+            id=int(row["id"]),
+            session_id=int(row["session_id"]),
+            pseudo=str(row["pseudo"]),
+            jeton=str(row["jeton"]),
+            joined_at=str(row["joined_at"]),
         )
+
+    def enregistrer_reponse(
+        self,
+        participant_id: int,
+        question_id: int,
+        est_correcte: bool,
+        points: int,
+        choix: list[str] | None = None,
+    ) -> None:
+        """Record one scored answer (points from ``bareme``; ``choix`` since QM-7)."""
+        self._conn.execute(
+            "INSERT INTO reponses"
+            " (participant_id, question_id, est_correcte, points, choix, submitted_at)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                participant_id,
+                question_id,
+                1 if est_correcte else 0,
+                points,
+                json.dumps(choix) if choix is not None else None,
+                utc_now(),
+            ),
+        )
+
+    def a_repondu(self, participant_id: int, question_id: int) -> bool:
+        """Whether the participant already answered the question (QM-7 RP03)."""
+        row = self._conn.execute(
+            "SELECT 1 FROM reponses WHERE participant_id = ? AND question_id = ?",
+            (participant_id, question_id),
+        ).fetchone()
+        return row is not None
+
+    def reponses_question(self, session_id: int, question_id: int) -> list[ReponseRecord]:
+        """Answers given to ``question_id`` by the participants of ``session_id``."""
+        rows = self._conn.execute(
+            "SELECT r.participant_id, r.est_correcte, r.points, r.choix FROM reponses r"
+            " JOIN participants p ON p.id = r.participant_id"
+            " WHERE p.session_id = ? AND r.question_id = ?",
+            (session_id, question_id),
+        ).fetchall()
+        return [
+            ReponseRecord(
+                participant_id=int(row["participant_id"]),
+                est_correcte=bool(row["est_correcte"]),
+                points=int(row["points"]),
+                choix=json.loads(row["choix"]) if row["choix"] is not None else [],
+            )
+            for row in rows
+        ]
 
     def classement(self, session_id: int) -> list[ClassementLigne]:
         """Participants of a session ordered by score (desc), ties broken by join order."""

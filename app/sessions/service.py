@@ -1,18 +1,31 @@
-"""Business logic for QM-15 (CU2.2): launch, start, drive and close a live quiz session."""
+"""Business logic for QM-15 (CU2.2): launch, start, drive and close a live quiz session,
+and QM-7: start and close each question, record the students' answers."""
 
 import sqlite3
+from datetime import datetime, timezone
 
 from app.courses.repository import CourseRepository
 from app.database import transaction
 from app.exceptions import (
     AccessDeniedError,
+    AnswerAlreadySentError,
+    AnswerTooLateError,
+    InvalidChoiceError,
     InvalidQuizForInsertionError,
     NoParticipantError,
+    QuestionNotFoundError,
+    QuestionNotOpenError,
     SessionNotFoundError,
     SessionStateError,
 )
 from app.quizzes.repository import QuestionRecord, QuizRepository
-from app.sessions.repository import ClassementLigne, SessionRecord, SessionRepository
+from app.sessions.bareme import calculer_points, choix_valides, qcm_est_correct
+from app.sessions.repository import (
+    ClassementLigne,
+    ParticipantRecord,
+    SessionRecord,
+    SessionRepository,
+)
 from app.sessions.schemas import (
     LigneClassementResponse,
     QuestionEnCoursResponse,
@@ -29,6 +42,33 @@ _START_REFUSED = (
 _NEXT_REFUSED = (
     "Ce quiz n'est pas en cours : démarrez-le d'abord, ou relancez-le s'il est terminé."
 )
+_QUESTION_SESSION_REFUSED = (
+    "Le quiz n'est pas en cours : démarrez-le depuis la salle d'attente avant de lancer une "
+    "question."
+)
+_QUESTION_ALREADY_PLAYED = (
+    "Cette question est déjà en cours ou close : elle ne peut pas être relancée."
+)
+_QUESTION_OTHER_RUNNING = (
+    "Une autre question est en cours : clôturez-la avant d'en démarrer une nouvelle."
+)
+_CLOSE_REFUSED = "Cette question n'est pas en cours : il n'y a rien à clôturer."
+
+
+def etat_question(session: SessionRecord) -> str | None:
+    """State of the current question (QM-7): ``EN_COURS``, ``CLOSE``, or ``None`` if none."""
+    if session.state != "EN_COURS" or session.question_courante == 0:
+        return None
+    if session.derniere_question_fermee >= session.question_courante:
+        return "CLOSE"
+    return "EN_COURS"
+
+
+def secondes_ecoulees(session: SessionRecord) -> float:
+    """Seconds since the current question opened, measured by the server clock (RP05)."""
+    assert session.question_ouverte_le is not None
+    ouverte = datetime.fromisoformat(session.question_ouverte_le)
+    return (datetime.now(timezone.utc) - ouverte).total_seconds()
 
 
 def lien_rejoindre(code: str) -> str:
@@ -85,6 +125,7 @@ class SessionService:
                 enonce=question.statement,
                 duree=question.duration,
                 ouverte_le=session.question_ouverte_le,
+                etat=etat_question(session) or "EN_COURS",
             )
         classement = (
             classer(self._sessions.classement(session.id)) if session.state == "TERMINEE" else []
@@ -147,17 +188,19 @@ class SessionService:
         return self.get_state(teacher_id, session_id)
 
     def start(self, teacher_id: str, session_id: int) -> SessionQuizResponse:
-        """Open question 1 and start its timer once at least one student has joined (RL03)."""
+        """Leave the waiting room once a student has joined (RL03); no question is open yet:
+        the teacher starts each one (QM-7)."""
         self._require_owned_session(teacher_id, session_id)
         with transaction(self._conn):
             session = self._reread(session_id, "SALLE_ATTENTE", _START_REFUSED)
             if self._sessions.count_participants(session.id) == 0:
                 raise NoParticipantError()
-            self._sessions.open_question(session.id, 1)
+            self._sessions.start(session.id)
         return self.get_state(teacher_id, session_id)
 
     def next_question(self, teacher_id: str, session_id: int) -> SessionQuizResponse:
-        """Close the current question; open the next one or finish after the last (RL14)."""
+        """Shortcut: close the current question if running, then open the next one, or finish
+        after the last (RL14)."""
         self._require_owned_session(teacher_id, session_id)
         with transaction(self._conn):
             session = self._reread(session_id, "EN_COURS", _NEXT_REFUSED)
@@ -166,3 +209,81 @@ class SessionService:
             else:
                 self._sessions.end_session(session.id)
         return self.get_state(teacher_id, session_id)
+
+    # --- QM-7 : piloter une question --------------------------------------------------------
+
+    def _question_of(self, session: SessionRecord, question_id: int) -> QuestionRecord:
+        question = next(
+            (q for q in self._questions(session.quiz_id) if q.id == question_id), None
+        )
+        if question is None:
+            raise QuestionNotFoundError()
+        return question
+
+    def start_question(
+        self, teacher_id: str, session_id: int, question_id: int
+    ) -> SessionQuizResponse:
+        """Open the next question of the quiz and start its server timer (RP01, RP10)."""
+        self._require_owned_session(teacher_id, session_id)
+        with transaction(self._conn):
+            session = self._reread(session_id, "EN_COURS", _QUESTION_SESSION_REFUSED)
+            question = self._question_of(session, question_id)
+            if question.position <= session.question_courante:
+                raise SessionStateError(_QUESTION_ALREADY_PLAYED)
+            if etat_question(session) == "EN_COURS":
+                raise SessionStateError(_QUESTION_OTHER_RUNNING)
+            if question.position != session.question_courante + 1:
+                raise SessionStateError(
+                    "Les questions se jouent dans l'ordre : "
+                    f"démarrez d'abord la question {session.question_courante + 1}."
+                )
+            self._sessions.open_question(session.id, question.position)
+        return self.get_state(teacher_id, session_id)
+
+    def close_question(
+        self, teacher_id: str, session_id: int, question_id: int
+    ) -> SessionQuizResponse:
+        """« Clore maintenant »: close the running question before the end of its timer (RP07)."""
+        self._require_owned_session(teacher_id, session_id)
+        with transaction(self._conn):
+            session = self._reread(session_id, "EN_COURS", _CLOSE_REFUSED)
+            question = self._question_of(session, question_id)
+            if question.position != session.question_courante or etat_question(session) != (
+                "EN_COURS"
+            ):
+                raise SessionStateError(_CLOSE_REFUSED)
+            self._sessions.close_question(session.id)
+        return self.get_state(teacher_id, session_id)
+
+    def close_expired(self, session_id: int, position: int) -> bool:
+        """End of the timer (RP06): close question ``position`` if it is still running."""
+        with transaction(self._conn):
+            session = self._sessions.get_session(session_id)
+            if (
+                session is None
+                or session.question_courante != position
+                or etat_question(session) != "EN_COURS"
+            ):
+                return False
+            self._sessions.close_question(session.id)
+        return True
+
+    def answer(self, participant: ParticipantRecord, question_id: int, choix: list[str]) -> None:
+        """Record a student's answer, scored with the server clock (RP02 to RP05, RP08)."""
+        with transaction(self._conn):
+            session = self._sessions.get_session(participant.session_id)
+            if session is None or etat_question(session) is None:
+                raise QuestionNotOpenError()
+            question = self._questions(session.quiz_id)[session.question_courante - 1]
+            if question.id != question_id:
+                raise QuestionNotOpenError()
+            ecoulees = secondes_ecoulees(session)
+            if etat_question(session) == "CLOSE" or ecoulees > question.duration:
+                raise AnswerTooLateError()
+            if self._sessions.a_repondu(participant.id, question.id):
+                raise AnswerAlreadySentError()
+            if question.type != "QCM" or not choix_valides(question.configuration, choix):
+                raise InvalidChoiceError()
+            correcte = qcm_est_correct(question.configuration, choix)
+            points = calculer_points(correcte, ecoulees, question.duration)
+            self._sessions.enregistrer_reponse(participant.id, question.id, correcte, points, choix)

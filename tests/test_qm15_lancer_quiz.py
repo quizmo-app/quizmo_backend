@@ -203,13 +203,10 @@ def test_rl03_demarrer(
     body = response.json()
     assert body["etat"] == "EN_COURS"
     assert body["nbParticipants"] == 2
-    question = body["questionCourante"]
-    assert question["ordre"] == 1
-    assert question["enonce"] == "Lire des données ?"
-    assert question["duree"] == 30
-    assert question["ouverteLe"]
+    # QM-7 : l'enseignant démarre ensuite chaque question (questions/{id}/demarrer).
+    assert body["questionCourante"] is None
     polled = client.get(f"/api/sessions/{session['idSession']}", headers=headers_a).json()
-    assert polled["questionCourante"] == question
+    assert polled["etat"] == "EN_COURS"
 
 
 def test_rl04_aucun_participant(
@@ -430,8 +427,8 @@ def test_rl14_fin_du_quiz_classement_final_avec_egalite(
         repo.enregistrer_reponse(joueurs[pseudo].id, question_1, points > 0, points)
 
     assert session_action(client, headers_a, session_id, "demarrer").json()[
-        "questionCourante"]["ordre"] == 1
-    for ordre in (2, 3):
+        "questionCourante"] is None
+    for ordre in (1, 2, 3):
         body = session_action(client, headers_a, session_id, "question-suivante").json()
         assert body["etat"] == "EN_COURS"
         assert body["questionCourante"]["ordre"] == ordre

@@ -239,6 +239,35 @@ class NoParticipantError(ConflictError):
     )
 
 
+class QuestionNotOpenError(ConflictError):
+    """Answer to a question that is not the one being played (QM-7)."""
+
+    code = "QUESTION_NON_OUVERTE"
+    default_message = "Cette question n'est pas ouverte : attendez que l'enseignant la lance."
+
+
+class AnswerTooLateError(ConflictError):
+    """Answer received after the server timer or the closing of the question (QM-7 RP04)."""
+
+    code = "REPONSE_HORS_DELAI"
+    default_message = "Le temps est écoulé : votre réponse n'a pas été prise en compte."
+
+
+class AnswerAlreadySentError(ConflictError):
+    """Second answer of a participant to the same question (QM-7 RP03)."""
+
+    code = "REPONSE_DEJA_ENVOYEE"
+    default_message = "Vous avez déjà répondu à cette question : seule la première réponse compte."
+
+
+class InvalidChoiceError(AppError):
+    """Answer whose choices do not fit the question (QM-7)."""
+
+    status_code = 400
+    code = "CHOIX_INVALIDE"
+    default_message = "Réponse invalide : choisissez parmi les propositions de la question."
+
+
 class CourseLockedError(ConflictError):
     """Course being presented: it cannot be updated or deleted (QM-17 T13)."""
 

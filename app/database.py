@@ -132,6 +132,8 @@ CREATE TABLE IF NOT EXISTS reponses (
     question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
     est_correcte INTEGER NOT NULL,
     points INTEGER NOT NULL,
+    -- QM-7 : options choisies (liste JSON), pour la répartition affichée à la clôture.
+    choix TEXT,
     submitted_at TEXT NOT NULL,
     UNIQUE (participant_id, question_id)
 );
