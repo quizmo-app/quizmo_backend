@@ -59,7 +59,7 @@ def toute_la_base(db: sqlite3.Connection) -> dict[str, list[tuple[Any, ...]]]:
         )
     ]
     return {
-        table: [tuple(r) for r in db.execute(f"SELECT * FROM {table} ORDER BY id")]  # noqa: S608
+        table: [tuple(r) for r in db.execute(f"SELECT * FROM {table} ORDER BY rowid")]  # noqa: S608
         for table in tables
     }
 
