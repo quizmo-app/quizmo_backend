@@ -223,6 +223,43 @@ class CourseRepository:
         )
         return inserted_id(cursor), ordre
 
+    def add_insertion_after(
+        self, previous: InsertionRecord, item_type: str, item_id: int
+    ) -> tuple[int, int]:
+        """Insert right after ``previous`` on the same page; the items after it move down one rank.
+
+        The shift goes through negative values: a single ``ordre = ordre + 1`` could briefly
+        collide with ``UNIQUE (id_version, apres_page, ordre)``, checked row by row by SQLite.
+        """
+        self._conn.execute(
+            "UPDATE insertions SET ordre = -(ordre + 1)"
+            " WHERE id_version = ? AND apres_page = ? AND ordre > ?",
+            (previous.version_id, previous.after_page, previous.ordre),
+        )
+        self._conn.execute(
+            "UPDATE insertions SET ordre = -ordre"
+            " WHERE id_version = ? AND apres_page = ? AND ordre < 0",
+            (previous.version_id, previous.after_page),
+        )
+        ordre = previous.ordre + 1
+        cursor = self._conn.execute(
+            "INSERT INTO insertions"
+            " (course_id, id_version, type_element, id_quiz, id_leaderboard,"
+            " apres_page, ordre, empreinte)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                previous.course_id,
+                previous.version_id,
+                item_type,
+                item_id if item_type == "QUIZ" else None,
+                item_id if item_type == "LEADERBOARD" else None,
+                previous.after_page,
+                ordre,
+                previous.page_fingerprint,
+            ),
+        )
+        return inserted_id(cursor), ordre
+
     def move_insertion(
         self, insertion_id: int, version_id: int, after_page: int, page_fingerprint: str
     ) -> None:

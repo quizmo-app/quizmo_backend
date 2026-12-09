@@ -88,6 +88,37 @@ class QuizRepository:
             configuration=configuration,
         )
 
+    def update_quiz(self, quiz_id: int, title: str, default_duration: int) -> None:
+        """Replace the title and default duration of a quiz (CU1.7)."""
+        self._conn.execute(
+            "UPDATE quizzes SET title = ?, default_duration = ? WHERE id = ?",
+            (title, default_duration, quiz_id),
+        )
+
+    def update_question(
+        self,
+        question_id: int,
+        position: int,
+        question_type: str,
+        statement: str,
+        duration: int,
+        configuration: dict[str, Any],
+    ) -> None:
+        """Rewrite one question in place: its id, and the answers that point to it, are kept."""
+        self._conn.execute(
+            "UPDATE questions SET position = ?, type = ?, statement = ?, duration = ?,"
+            " configuration = ? WHERE id = ?",
+            (position, question_type, statement, duration, json.dumps(configuration), question_id),
+        )
+
+    def delete_question(self, question_id: int) -> None:
+        """Delete one question."""
+        self._conn.execute("DELETE FROM questions WHERE id = ?", (question_id,))
+
+    def delete_quiz(self, quiz_id: int) -> None:
+        """Delete a quiz; ON DELETE CASCADE removes its questions and its insertions."""
+        self._conn.execute("DELETE FROM quizzes WHERE id = ?", (quiz_id,))
+
     def list_by_course(self, course_id: int) -> list[QuizSummaryRecord]:
         """List quizzes of a course with question counts and active-version page position."""
         rows = self._conn.execute(

@@ -13,6 +13,7 @@ from app.courses.records import CourseRecord, VersionRecord
 from app.courses.repository import CourseRepository
 from app.database import connect, transaction
 from app.services import cours as service_cours
+from app.sessions.repository import SessionRepository
 from tests.conftest import TEACHER_A, TEACHER_B
 from tests.helpers import make_pdf_bytes
 
@@ -594,6 +595,15 @@ def test_t16_supprimer_un_cours_deja_joue(
     demarrer_presentation(client, cours.id, headers_a)
     termine = client.post(f"/api/cours/{cours.id}/presentation/terminer", headers=headers_a)
     assert termine.status_code == 200, termine.text
+    # quiz_sessions / participants / reponses (QM-40) descendent de quizzes, pas de courses :
+    # on les peuple ici pour vérifier qu'elles aussi disparaissent en cascade.
+    sessions = SessionRepository(db)
+    session = sessions.create_session(int(quiz["idQuiz"]))
+    id_question = db.execute(
+        "SELECT id FROM questions WHERE quiz_id = ? LIMIT 1", (int(quiz["idQuiz"]),)
+    ).fetchone()["id"]
+    participant = sessions.add_participant(session.id, "Etudiant1")
+    sessions.enregistrer_reponse(participant.id, id_question, est_correcte=True, points=1)
     remplies = [t for t in tables(db) if db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]]
     assert len(remplies) == len(tables(db))  # le jeu de données remplit toutes les tables
 

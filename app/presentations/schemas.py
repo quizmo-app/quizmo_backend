@@ -3,6 +3,7 @@
 from typing import Literal
 
 from app.schemas_common import ApiModel
+from app.sessions.schemas import SessionQuizResponse
 
 
 class PlanElementResponse(ApiModel):
@@ -31,6 +32,9 @@ class PlanPresentationResponse(ApiModel):
     nb_elements: int
     element: PlanElementResponse
     elements: list[PlanElementResponse]
+    # Quiz session opened or resumed by ``quiz/lancer`` (QM-15); ``null`` in every other
+    # response: after a reload, calling ``quiz/lancer`` again returns the same session (RL09).
+    session: SessionQuizResponse | None = None
 
 
 class PositionJumpRequest(ApiModel):

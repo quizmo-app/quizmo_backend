@@ -16,6 +16,7 @@ from app.medias.router import router as medias_router
 from app.presentations.router import router as presentations_router
 from app.quizzes.router import router as quizzes_router
 from app.routers import cours
+from app.sessions.router import router as sessions_router
 
 
 class MessageResponse(BaseModel):
@@ -64,6 +65,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(presentations_router, prefix="/api/cours")
     application.include_router(cours.router)
     application.include_router(medias_router)
+    application.include_router(sessions_router)
 
     @application.get("/", response_model=MessageResponse, tags=["root"])
     async def read_root() -> MessageResponse:
