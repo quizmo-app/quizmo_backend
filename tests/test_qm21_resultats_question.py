@@ -1,7 +1,8 @@
 """QM-21 acceptance tests: consult a closed question's results (teacher side).
 
 A session is launched from the course presentation (QM-15) with a single question, so that
-"démarrer" then one "question-suivante" closes it and ends the session in the same step
+"démarrer" plus one "question-suivante" open it, and a second "question-suivante" closes it
+and ends the session in the same step
 (RR-06 reload and RR-07 history read the exact same, already-closed, state).
 
 Joining and answering (CU2.3 / CU2.4) have no HTTP route yet: participants and answers are
@@ -15,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.sessions.repository import SessionRepository
+from app.sessions.service import SessionService
 
 QCM_TROIS_OPTIONS = {
     "options": [
@@ -72,9 +74,11 @@ def join(db: sqlite3.Connection, session_id: int, nb_participants: int) -> list[
 
 
 def start_and_close(client: TestClient, headers: dict[str, str], session_id: int) -> None:
-    """Start the session (question 1 opens) then close it (single-question quiz: ends)."""
+    """Start the session then open question 1 (since QM-7, ``demarrer`` opens no question)."""
     started = client.post(f"/api/sessions/{session_id}/demarrer", headers=headers)
     assert started.status_code == 200, started.text
+    opened = client.post(f"/api/sessions/{session_id}/question-suivante", headers=headers)
+    assert opened.status_code == 200, opened.text
 
 
 def close(client: TestClient, headers: dict[str, str], session_id: int) -> None:
@@ -407,3 +411,29 @@ def test_rr14_base_indisponible(
     response = get_resultats(client, headers_a, setup)
     assert response.status_code == 503
     assert response.json()["erreur"] == "BDD_INDISPONIBLE"
+
+
+def test_reponse_envoyee_en_direct_visible_dans_les_resultats(
+    client: TestClient, headers_a: dict[str, str], seed_course: Any, db: sqlite3.Connection
+) -> None:
+    """Intégration QM-7 → QM-21 : une réponse reçue en direct (``SessionService.answer``)
+    est comptée dans les résultats, avec son temps de réponse mesuré par le serveur."""
+    course, _ = seed_course(pages=5)
+    setup = setup_quiz_session(
+        client, headers_a, course.id, {"type": "QCM", "enonce": "?", "duree": 20,
+                                       "configuration": QCM_TROIS_OPTIONS}
+    )
+    etudiant = SessionRepository(db).add_participant(setup["session_id"], "etu")
+    start_and_close(client, headers_a, setup["session_id"])
+    SessionService(db).answer(etudiant, setup["question_id"], ["a"])
+    close(client, headers_a, setup["session_id"])
+
+    response = get_resultats(client, headers_a, setup)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["nbReponses"] == 1
+    options = {o["idOption"]: o for o in body["repartitionOptions"]}
+    assert options["a"]["nombre"] == 1
+    assert body["tauxReussite"] == 100
+    assert body["tempsMoyen"] is not None

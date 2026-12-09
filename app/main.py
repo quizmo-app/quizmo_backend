@@ -16,6 +16,7 @@ from app.medias.router import router as medias_router
 from app.presentations.router import router as presentations_router
 from app.quizzes.router import router as quizzes_router
 from app.routers import cours
+from app.sessions.direct import Diffuseur
 from app.sessions.router import router as sessions_router
 
 
@@ -34,11 +35,13 @@ class HealthResponse(BaseModel):
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Build and configure the FastAPI application."""
     runtime_settings = settings or Settings.from_env()
+    diffuseur = Diffuseur()  # QM-7 : WebSocket et chronos des séances (un seul worker)
 
     @asynccontextmanager
     async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
         init_db(runtime_settings.database_path)
         yield
+        diffuseur.arreter()
 
     application = FastAPI(
         title="Quizmo API",
@@ -47,6 +50,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     application.state.settings = runtime_settings
+    application.state.diffuseur = diffuseur
 
     application.add_middleware(
         CORSMiddleware,

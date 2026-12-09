@@ -2,8 +2,9 @@
 
 Tables and ``add_participant`` / ``enregistrer_reponse`` / ``classement`` come from QM-40
 (``feature/qm-40-consulter-classement``). QM-15 (CU2.2, launch a quiz) adds the access code,
-the waiting room, cancellation and the current question. Joining a session and answering
-(CU2.3 / CU2.4) still have no HTTP route: their repository methods only let tests set up state.
+the waiting room, cancellation and the current question. QM-7 adds closing a question and the
+students' answers (sent over the session WebSocket). Joining a session (CU2.3) still has no HTTP
+route: ``add_participant`` only lets tests set up state.
 
 Write methods must run inside the caller's ``transaction()`` block.
 """
@@ -12,6 +13,7 @@ import json
 import secrets
 import sqlite3
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 
 from app.database import inserted_id, utc_now
@@ -63,7 +65,7 @@ class ClassementLigne:
 
 @dataclass(frozen=True)
 class ReponseRecord:
-    """One participant's scored answer to one question (QM-21)."""
+    """One participant's scored answer to one question (QM-21, written live by QM-7)."""
 
     participant_id: int
     question_id: int
@@ -71,6 +73,16 @@ class ReponseRecord:
     points: int
     contenu: Any
     secondes_ecoulees: float | None
+
+    @property
+    def choix(self) -> list[str]:
+        """Options picked, for a QCM answer (QM-7): ``contenu`` is then a list of option ids."""
+        return [str(item) for item in self.contenu] if isinstance(self.contenu, list) else []
+
+
+def horodatage_precis() -> str:
+    """Current UTC time to the microsecond: the server timer of a question (QM-7 RP05)."""
+    return datetime.now(timezone.utc).isoformat()
 
 
 def generer_code() -> str:
@@ -156,13 +168,31 @@ class SessionRepository:
         ).fetchone()
         return int(row["n"])
 
+    def start(self, session_id: int) -> None:
+        """Leave the waiting room; questions are then opened one by one (QM-7)."""
+        self._conn.execute(
+            "UPDATE quiz_sessions SET state = 'EN_COURS' WHERE id = ?", (session_id,)
+        )
+
     def open_question(self, session_id: int, position: int) -> None:
         """Close the current question, open ``position`` and start its timer."""
         self._conn.execute(
             "UPDATE quiz_sessions SET state = 'EN_COURS',"
             " derniere_question_fermee = question_courante,"
             " question_courante = ?, question_ouverte_le = ? WHERE id = ?",
-            (position, utc_now(), session_id),
+            (position, horodatage_precis(), session_id),
+        )
+
+    def close_question(self, session_id: int, position: int | None = None) -> None:
+        """Close the current question; its opening time is kept to describe it (QM-7).
+
+        With ``position`` (QM-40 test setup), freeze scores up to that question instead. The
+        closed-question counter never goes back.
+        """
+        self._conn.execute(
+            "UPDATE quiz_sessions SET derniere_question_fermee ="
+            " MAX(derniere_question_fermee, COALESCE(?, question_courante)) WHERE id = ?",
+            (position, session_id),
         )
 
     def cancel(self, session_id: int) -> None:
@@ -179,14 +209,6 @@ class SessionRepository:
             " derniere_question_fermee = MAX(derniere_question_fermee, question_courante),"
             " question_ouverte_le = NULL, ended_at = ? WHERE id = ?",
             (utc_now(), session_id),
-        )
-
-    def close_question(self, session_id: int, position: int) -> None:
-        """Freeze scores up to and including ``position`` (QM-40 test/CU2.4 setup)."""
-        self._conn.execute(
-            "UPDATE quiz_sessions SET derniere_question_fermee = ?"
-            " WHERE id = ? AND derniere_question_fermee < ?",
-            (position, session_id, position),
         )
 
     def add_participant(self, session_id: int, pseudo: str) -> ParticipantRecord:
@@ -243,6 +265,14 @@ class SessionRepository:
                 utc_now(),
             ),
         )
+
+    def a_repondu(self, participant_id: int, question_id: int) -> bool:
+        """Whether the participant already answered the question (QM-7 RP03)."""
+        row = self._conn.execute(
+            "SELECT 1 FROM reponses WHERE participant_id = ? AND question_id = ?",
+            (participant_id, question_id),
+        ).fetchone()
+        return row is not None
 
     def list_reponses_for_question(
         self, session_id: int, question_id: int
