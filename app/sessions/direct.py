@@ -24,6 +24,7 @@ from app.sessions.repository import SessionRecord, SessionRepository
 from app.sessions.schemas import (
     ChoixQuestion,
     ClassementEvenement,
+    LigneClassementResponse,
     Compteur,
     QuestionDebut,
     QuestionFinEnseignant,
@@ -94,18 +95,36 @@ def compteur(connexion: sqlite3.Connection, session: SessionRecord) -> dict[str,
     )
 
 
-def classement(connexion: sqlite3.Connection, session_id: int, type_evenement: str) -> Evenement:
-    """``classement:maj`` (RP09) or ``session:fin`` (RP14), sent to everyone."""
-    lignes = classer(SessionRepository(connexion).classement(session_id))
+def _est_sondage(connexion: sqlite3.Connection, session: SessionRecord) -> bool:
+    """A Sondage quiz (QM-24 RB-14): no right answer shown, no points, no ranking."""
+    result = QuizRepository(connexion).get_quiz(session.quiz_id)
+    return result is not None and result[0].mode == "SONDAGE"
+
+
+def classement(
+    connexion: sqlite3.Connection, session: SessionRecord, type_evenement: str
+) -> Evenement:
+    """``classement:maj`` (RP09) or ``session:fin`` (RP14), sent to everyone.
+
+    A Sondage has no ranking (RB-14): ``session:fin`` still ends the session, with an empty podium.
+    """
+    lignes: list[LigneClassementResponse] = []
+    if not _est_sondage(connexion, session):
+        lignes = classer(SessionRepository(connexion).classement(session.id))
     return "tous", message(type_evenement, ClassementEvenement(classement=lignes))
 
 
 def question_fin(connexion: sqlite3.Connection, session: SessionRecord) -> list[Evenement]:
-    """``question:fin`` for the teacher and for each student, then ``classement:maj`` (RP06)."""
+    """``question:fin`` for the teacher and for each student, then ``classement:maj`` (RP06).
+
+    In a Sondage (RB-14) the right answer is never sent and there is no ``classement:maj``;
+    ``sondage`` tells the screens to show the answers without marking any of them right or wrong.
+    """
     repository = SessionRepository(connexion)
     question = _question_courante(connexion, session)
+    sondage = _est_sondage(connexion, session)
     options = question.configuration.get("options", [])
-    bonne_reponse = [str(o["id"]) for o in options if o.get("correcte")]
+    bonne_reponse = [] if sondage else [str(o["id"]) for o in options if o.get("correcte")]
     reponses = repository.list_reponses_for_question(session.id, question.id)
     scores = repository.classement(session.id)
     evenements: list[Evenement] = [
@@ -115,12 +134,13 @@ def question_fin(connexion: sqlite3.Connection, session: SessionRecord) -> list[
                 "question:fin",
                 QuestionFinEnseignant(
                     id_question=question.id,
+                    sondage=sondage,
                     bonne_reponse=bonne_reponse,
                     repartition=[
                         RepartitionChoix(
                             id=str(o["id"]),
                             libelle=str(o["libelle"]),
-                            correcte=bool(o.get("correcte")),
+                            correcte=not sondage and bool(o.get("correcte")),
                             nb_reponses=sum(str(o["id"]) in r.choix for r in reponses),
                         )
                         for o in options
@@ -141,16 +161,18 @@ def question_fin(connexion: sqlite3.Connection, session: SessionRecord) -> list[
                     "question:fin",
                     QuestionFinEtudiant(
                         id_question=question.id,
+                        sondage=sondage,
                         bonne_reponse=bonne_reponse,
                         a_repondu=reponse is not None,
-                        est_correcte=reponse is not None and reponse.est_correcte,
+                        est_correcte=not sondage and reponse is not None and reponse.est_correcte,
                         points_gagnes=reponse.points if reponse is not None else 0,
                         score_total=ligne.score,
                     ),
                 ),
             )
         )
-    evenements.append(classement(connexion, session.id, "classement:maj"))
+    if not sondage:
+        evenements.append(classement(connexion, session, "classement:maj"))
     return evenements
 
 
@@ -223,7 +245,7 @@ class Diffuseur:
         if question_fermee:
             evenements += question_fin(connexion, avant)
         if apres.state == "TERMINEE":
-            evenements.append(classement(connexion, apres.id, "session:fin"))
+            evenements.append(classement(connexion, apres, "session:fin"))
         debut = question_debut(connexion, apres)
         if debut is not None and apres.question_courante != avant.question_courante:
             evenements.append(("tous", debut))

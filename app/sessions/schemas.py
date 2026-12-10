@@ -169,6 +169,7 @@ class QuestionFinEnseignant(ApiModel):
     """``question:fin`` (teacher): right answer and distribution of the answers."""
 
     id_question: int
+    sondage: bool  # QM-24 RB-14 : pas de bonne réponse ni de classement
     bonne_reponse: list[str]
     repartition: list[RepartitionChoix]
     nb_reponses: int
@@ -179,6 +180,7 @@ class QuestionFinEtudiant(ApiModel):
     """``question:fin`` (one student): right or wrong, points earned and total score."""
 
     id_question: int
+    sondage: bool  # QM-24 RB-14 : pas de bonne réponse ni de classement
     bonne_reponse: list[str]
     a_repondu: bool
     est_correcte: bool
