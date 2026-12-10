@@ -81,9 +81,22 @@ contradictoire, on s'arrête et on demande — ne pas trancher en silence.
    (écrire le test qui échoue, puis le faire passer). Pour une tâche en plusieurs étapes,
    annoncer un plan court avec une vérification par étape, et boucler jusqu'à ce qu'elle passe.
 
+## Versions et branches (Git Flow, détail dans le README)
+
+- Branches : `feature/qm-XX-…` et `fix/qm-XX-…` depuis `develop` ; `release/X.Y.Z` depuis
+  `develop` (en recette : **correctifs seulement**, aucune feature) ; `hotfix/X.Y.Z` depuis `main`.
+  Une release ou un hotfix se merge dans `main` **et** dans `develop`.
+- Version `MAJEUR.MINEUR.CORRECTIF` dans `pyproject.toml`, répétée dans `app/main.py`
+  (`tests/test_version.py` vérifie qu'elles concordent), puis `uv lock`. Sur `develop`, suffixe
+  `.dev0` (équivalent du `-SNAPSHOT` Maven) ; après une release `X.Y.Z`, `develop` passe en
+  `X.(Y+1).0.dev0`.
+- Tags annotés `vX.Y.Z`, uniquement sur `main`, et seulement quand on le demande : un tag
+  déclenche la publication de l'image Docker `X.Y.Z`.
+- Ne jamais écrire le numéro de la version courante ailleurs que dans ces deux fichiers.
+
 ## À ne pas faire
 
 - Pas de Flask, pas de SQLAlchemy/PostgreSQL tant que l'équipe ne l'a pas décidé (SQLite brut).
-- Pas de commit/push sans qu'on le demande. Une branche par ticket depuis `develop`
-  (`feature/qm-17-gestion-cours`), PR vers `develop`, jamais de push direct sur `develop`.
+- Pas de commit/push sans qu'on le demande. Une branche par ticket, PR vers `develop`, jamais de
+  push direct sur `develop` ni sur `main`.
 - Ne jamais committer de PDF de test lourds (> 1 Mo) : les générer dans les tests.
