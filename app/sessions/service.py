@@ -157,7 +157,9 @@ class SessionService:
 
     def describe(self, session: SessionRecord) -> SessionQuizResponse:
         """Public state of ``session`` (current question while running, ranking once over)."""
-        questions = self._questions(session.quiz_id)
+        result = self._quizzes.get_quiz(session.quiz_id)
+        questions = result[1] if result is not None else []
+        sondage = result is not None and result[0].mode == "SONDAGE"
         question_courante = None
         if session.state == "EN_COURS" and session.question_ouverte_le is not None:
             question = questions[session.question_courante - 1]
@@ -171,7 +173,9 @@ class SessionService:
                 etat=etat_question(session) or "EN_COURS",
             )
         classement = (
-            classer(self._sessions.classement(session.id)) if session.state == "TERMINEE" else []
+            classer(self._sessions.classement(session.id))
+            if session.state == "TERMINEE" and not sondage  # pas de classement en Sondage (RB-14)
+            else []
         )
         return SessionQuizResponse(
             id_session=session.id,
