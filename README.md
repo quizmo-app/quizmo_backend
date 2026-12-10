@@ -2,6 +2,9 @@
 
 API backend du projet **Quizmo** développée avec [FastAPI](https://fastapi.tiangolo.com/) et gérée avec [uv](https://docs.astral.sh/uv/).
 
+L'organisation du code, le modèle de données et le fonctionnement du quiz en direct sont décrits
+dans [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ## Prérequis
 
 - Python 3.11+

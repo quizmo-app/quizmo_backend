@@ -17,6 +17,9 @@ importe un cours PDF et y insère des quiz entre les pages.
 
 ## Architecture (décisions déjà prises)
 
+Vue complète (modules, couches, données, quiz en direct) : `ARCHITECTURE.md`. La garder à jour
+quand un module, une table ou une règle d'architecture change.
+
 ```
 app/
   main.py            # create_app(settings), inclusion des routers
