@@ -23,7 +23,8 @@ from app.exceptions import (
     SessionStateError,
 )
 from app.quizzes.repository import QuestionRecord, QuizRepository
-from app.sessions.bareme import calculer_points, choix_valides, qcm_est_correct
+from app.quizzes.bareme import calculer_points
+from app.sessions.bareme import choix_valides, qcm_est_correct
 from app.sessions.repository import (
     ClassementLigne,
     ParticipantRecord,
@@ -407,7 +408,11 @@ class SessionService:
             session = self._sessions.get_session(participant.session_id)
             if session is None or etat_question(session) is None:
                 raise QuestionNotOpenError()
-            question = self._questions(session.quiz_id)[session.question_courante - 1]
+            quiz_et_questions = self._quizzes.get_quiz(session.quiz_id)
+            if quiz_et_questions is None:
+                raise QuestionNotOpenError()
+            quiz, questions = quiz_et_questions
+            question = questions[session.question_courante - 1]
             if question.id != question_id:
                 raise QuestionNotOpenError()
             ecoulees = secondes_ecoulees(session)
@@ -418,7 +423,14 @@ class SessionService:
             if question.type != "QCM" or not choix_valides(question.configuration, choix):
                 raise InvalidChoiceError()
             correcte = qcm_est_correct(question.configuration, choix)
-            points = calculer_points(correcte, ecoulees, question.duration)
+            # QM-24 : points de la question et bonus du quiz ; un sondage ne rapporte rien (RB-14).
+            points = (
+                0
+                if quiz.mode == "SONDAGE"
+                else calculer_points(
+                    question.points, quiz.bonus_actif, correcte, ecoulees, question.duration
+                )
+            )
             self._sessions.enregistrer_reponse(
                 participant.id, question.id, correcte, points, choix, secondes_ecoulees=ecoulees
             )

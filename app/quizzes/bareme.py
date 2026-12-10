@@ -1,8 +1,8 @@
 """Scoring rules of a quiz's barème (QM-24 RB-07, RB-11 à RB-13).
 
 Pure functions: whether a question is gradable in Noté mode, whether one answer is right, and
-how many points it earns. Not yet called by a live-session route: QM-7/QM-15 (answering a
-question) are not merged into ``develop`` yet.
+how many points it earns. ``calculer_points`` scores every answer of a live session
+(``SessionService.answer``, QM-7/QM-15).
 """
 
 from collections.abc import Collection, Mapping
