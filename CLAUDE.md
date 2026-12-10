@@ -86,7 +86,7 @@ contradictoire, on s'arrête et on demande — ne pas trancher en silence.
 
 ## Versions et branches (Git Flow, détail dans le README)
 
-Version publiée : **1.0.0** (tag `v1.0.0`, Release GitHub). `develop` : `1.1.0.dev0`.
+Version publiée : **1.0.1** (tag `v1.0.1`, Release GitHub). `develop` : `1.1.0.dev0`.
 
 ### Branches
 - `feature/qm-XX-…` et `fix/qm-XX-…` partent de `develop`, et leur PR vise `develop`.

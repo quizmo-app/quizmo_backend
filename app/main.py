@@ -45,7 +45,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     application = FastAPI(
         title="Quizmo API",
-        version="1.1.0.dev0",
+        version="1.0.1",
         description="Quizmo Backend API",
         lifespan=lifespan,
     )
