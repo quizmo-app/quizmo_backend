@@ -17,6 +17,9 @@ importe un cours PDF et y insère des quiz entre les pages.
 
 ## Architecture (décisions déjà prises)
 
+Vue complète (modules, couches, données, quiz en direct) : `ARCHITECTURE.md`. La garder à jour
+quand un module, une table ou une règle d'architecture change.
+
 ```
 app/
   main.py            # create_app(settings), inclusion des routers
@@ -81,9 +84,51 @@ contradictoire, on s'arrête et on demande — ne pas trancher en silence.
    (écrire le test qui échoue, puis le faire passer). Pour une tâche en plusieurs étapes,
    annoncer un plan court avec une vérification par étape, et boucler jusqu'à ce qu'elle passe.
 
+## Versions et branches (Git Flow, détail dans le README)
+
+Version publiée : **1.0.0** (tag `v1.0.0`, Release GitHub). `develop` : `1.1.0.dev0`.
+
+### Branches
+- `feature/qm-XX-…` et `fix/qm-XX-…` partent de `develop`, et leur PR vise `develop`.
+- `release/X.Y.Z` part de `develop`. Pendant la recette, elle ne reçoit **que des correctifs**, jamais de feature :
+  - un bug trouvé en recette se corrige sur `fix/qm-XX-…` partie de la release ;
+  - la PR de ce correctif vise `release/X.Y.Z`, pas `develop`.
+- `hotfix/X.Y.Z` part de `main` (bug en production, version `X.Y.(Z+1)`).
+- Une release ou un hotfix se merge dans `main` **et** dans `develop`.
+- Tous les merges passent par une PR, avec un commit de merge (`gh pr merge --merge`), jamais de squash. On attend que la CI « Lint and test » passe.
+
+### Numéro de version
+- Le numéro `MAJEUR.MINEUR.CORRECTIF` est écrit à **trois** endroits, à changer ensemble :
+  - `pyproject.toml` (`version`) ;
+  - `app/main.py` (`FastAPI(version=…)`, servi dans `/openapi.json`) ;
+  - l'entrée `quizmo-backend` de `uv.lock`.
+- `tests/test_version.py` vérifie que `pyproject.toml` et `app/main.py` concordent.
+- Le numéro est écrit en dur parce que l'image Docker (`uv sync --no-install-project`) ne peut pas le lire avec `importlib.metadata`.
+- Ne jamais l'écrire ailleurs.
+- Pour `uv.lock`, modifier la seule ligne `version` de l'entrée, puis lancer `uv lock --check`. Un `uv lock` lancé avec un uv local plus ancien réécrit `revision = 5` en `revision = 3` : il faut alors remettre `revision = 5`.
+- Sur `develop`, la version porte le suffixe `.dev0` (PEP 440, équivalent du `-SNAPSHOT` Maven). Après la release `X.Y.Z`, `develop` passe en `X.(Y+1).0.dev0`.
+- Choix du numéro :
+  - `MAJEUR` : un changement incompatible du contrat d'API pour le front ;
+  - `MINEUR` : de nouvelles fonctionnalités ;
+  - `CORRECTIF` : des correctifs seulement (hotfix).
+
+### Procédure de release (telle que faite pour la 1.0.0)
+1. Créer `release/X.Y.Z` depuis `develop` et passer la version à `X.Y.Z` (commit `chore(release): version X.Y.Z`). Pousser la branche, puis faire la recette dessus.
+2. Une fois la recette finie, ouvrir la PR `release/X.Y.Z` → `main` et la merger quand la CI passe.
+3. Poser le tag annoté sur ce merge : `git tag -a vX.Y.Z origin/main -m "Version X.Y.Z"`, puis `git push origin vX.Y.Z`. Le tag déclenche la publication de l'image Docker `X.Y.Z`.
+4. Créer la Release GitHub à partir du tag (`gh release create vX.Y.Z --verify-tag --latest`). Ses notes contiennent :
+   - les fonctionnalités ;
+   - les correctifs de recette, avec leurs tickets ;
+   - les limites connues.
+5. Ouvrir la PR `release/X.Y.Z` → `develop`, qui reporte les correctifs de recette, et la merger.
+6. Sur `chore/version-X.(Y+1).0.dev0`, partie de `develop`, passer `develop` en `X.(Y+1).0.dev0` et ouvrir une PR vers `develop`.
+
+Un hotfix suit les étapes 2 à 5 depuis `hotfix/X.Y.Z`, puis `develop` garde son `.dev0`.
+Tags et Releases : uniquement sur `main`, et seulement quand on le demande.
+
 ## À ne pas faire
 
 - Pas de Flask, pas de SQLAlchemy/PostgreSQL tant que l'équipe ne l'a pas décidé (SQLite brut).
-- Pas de commit/push sans qu'on le demande. Une branche par ticket depuis `develop`
-  (`feature/qm-17-gestion-cours`), PR vers `develop`, jamais de push direct sur `develop`.
+- Pas de commit/push sans qu'on le demande. Une branche par ticket, PR vers `develop`, jamais de
+  push direct sur `develop` ni sur `main`.
 - Ne jamais committer de PDF de test lourds (> 1 Mo) : les générer dans les tests.
