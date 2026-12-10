@@ -1,0 +1,9 @@
+node_modules/
+test-results/
+playwright-report/
+fixtures/png_*.png
+fixtures/c*p.pdf
+fixtures/document.docx
+fixtures/vide.pdf
+fixtures/cours*.pdf
+.DS_Store
