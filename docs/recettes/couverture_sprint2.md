@@ -149,7 +149,7 @@ Aucun test pytest n'a été ajouté pour ce document.
 | RDUP-04 | Contenu copié | `test_rdup_04_contenu_copie` | Couvert |
 | RDUP-05 | Indépendance (copie) | `test_rdup_05_independance_de_la_copie` | Couvert |
 | RDUP-06 | Indépendance (source) | `test_rdup_06_independance_de_la_source` | Couvert |
-| RDUP-07 | Image supprimée sur la source | `tests/test_qm26…::test_rimg10_remplacer_une_image_partagee` (remplacement, pas retrait) | Partiel |
+| RDUP-07 | Image supprimée sur la source | `test_rdup_07_image_retiree_sur_la_source`, `test_rdup_07_cours_source_supprime` | Couvert |
 | RDUP-08 | Pas d'historique | `test_rdup_08_pas_d_historique_copie` | Couvert |
 | RDUP-09 | Source d'un autre | `test_rdup_09_quiz_source_d_un_autre` | Couvert |
 | RDUP-10 | Cible d'un autre | `test_rdup_10_cours_cible_d_un_autre` | Couvert |
