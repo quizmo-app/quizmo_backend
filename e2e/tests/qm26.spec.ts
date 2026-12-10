@@ -110,11 +110,10 @@ test('RIMG-10 Remplacer une image partagée avec une copie', async ({ page, requ
   await creerQuizUI(page, { 1: 'petite.png' })
   await expect(imageCarte(page, 0)).toBeVisible()
   const avant = nouveaux()
-  // Préparation (API/base) : une copie dont la question 1 pointe sur la même image — la duplication n'copie pas l'image (QM-30 RDUP-04).
+  // Préparation (API) : la duplication (QM-30) donne une copie dont la question 1 partage la même image.
   const idQuiz = sql(`SELECT id FROM quizzes ORDER BY id DESC LIMIT 1`)[0][0] as number
   const copie = await (await request.post(`${API}/quiz/${idQuiz}/dupliquer`, { data: { idCoursCible: c } })).json()
-  const mediaId = sql(`SELECT media_id FROM question_medias qm JOIN questions q ON q.id=qm.question_id WHERE q.quiz_id=${idQuiz} AND q.position=1`)[0][0]
-  sql(`INSERT OR REPLACE INTO question_medias(question_id, media_id) SELECT id, ${mediaId} FROM questions WHERE quiz_id=${copie.idQuiz} AND position=1`)
+  expect(copie.questions[0].image.urlRelative).toBe(`/api/medias/${avant[0]}`)
   await remplacer(page, 0, 'image.jpg')
   await expect.poll(() => nouveaux().length).toBe(2)
   expect(nouveaux()).toContain(avant[0]) // ancien fichier conservé
