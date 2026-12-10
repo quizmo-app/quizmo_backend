@@ -339,12 +339,68 @@ def test_qm24_points_selon_le_bareme(
     assert abs(points - attendu) <= 1  # le chrono avance de quelques ms pendant l'envoi
 
 
+def lire_jusqu_a(
+    ws: WebSocketTestSession, type_evenement: str
+) -> tuple[list[str], dict[str, Any]]:
+    """Types of the messages read until ``type_evenement`` (included), and its ``donnees``."""
+    types: list[str] = []
+    while True:
+        recu = ws.receive_json()
+        types.append(str(recu["type"]))
+        if recu["type"] == type_evenement:
+            return types, dict(recu["donnees"])
+
+
+def test_qm24_rb14_sondage_sans_bonne_reponse_ni_classement(
+    client: TestClient,
+    headers_a: dict[str, str],
+    db: sqlite3.Connection,
+    seance: Seance,
+    connexions: dict[str, WebSocketTestSession],
+) -> None:
+    appliquer_bareme(db, seance, "SONDAGE", True, 1000)
+    client.post(seance.question(1, "demarrer"), headers=headers_a)
+    repondre(connexions["Alice"], seance.questions[0], ["a"])
+    attendre(connexions["Alice"], "reponse:accuseReception")
+
+    client.post(seance.question(1, "clore"), headers=headers_a)
+
+    prof = attendre(connexions["prof"], "question:fin")
+    assert (prof["sondage"], prof["bonneReponse"]) == (True, [])
+    assert [(r["id"], r["correcte"], r["nbReponses"]) for r in prof["repartition"]] == [
+        ("a", False, 1), ("b", False, 0)
+    ]
+    alice = attendre(connexions["Alice"], "question:fin")
+    assert (alice["sondage"], alice["bonneReponse"], alice["aRepondu"]) == (True, [], True)
+    assert (alice["estCorrecte"], alice["pointsGagnes"], alice["scoreTotal"]) == (False, 0, 0)
+
+    # Aucun classement entre les questions...
+    client.post(seance.question(2, "demarrer"), headers=headers_a)
+    for ws in connexions.values():
+        types, _ = lire_jusqu_a(ws, "question:debut")
+        assert "classement:maj" not in types
+    client.post(seance.question(2, "clore"), headers=headers_a)
+    client.post(seance.question(3, "demarrer"), headers=headers_a)
+    client.post(seance.question(3, "clore"), headers=headers_a)
+
+    # ... ni à la fin : la séance se termine avec un podium vide.
+    final = client.post(seance.url("/question-suivante"), headers=headers_a)
+
+    assert (final.json()["etat"], final.json()["classement"]) == ("TERMINEE", [])
+    for ws in connexions.values():
+        types, fin = lire_jusqu_a(ws, "session:fin")
+        assert "classement:maj" not in types
+        assert fin["classement"] == []
+    assert client.get(seance.url(), headers=headers_a).json()["classement"] == []
+
+
 # --- RP06 / RP07 : clôture et résultats -----------------------------------------------------
 
 
 def verifier_resultats(connexions: dict[str, WebSocketTestSession], seance: Seance) -> None:
     """Alice answered right, Bob did not answer: results of question 1 (RP06)."""
     prof = attendre(connexions["prof"], "question:fin")
+    assert prof["sondage"] is False
     assert prof["bonneReponse"] == ["a"]
     assert prof["repartition"] == [
         {"id": "a", "libelle": "SELECT", "correcte": True, "nbReponses": 1},
