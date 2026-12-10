@@ -11,6 +11,7 @@ from app.courses.records import CourseRecord, VersionRecord
 from app.courses.repository import CourseRepository
 from tests.conftest import TEACHER_A, TEACHER_B
 from tests.helpers import valid_quiz_payload
+from tests.test_qm26_image_question import envoyer, faire_png
 
 SeedCourse = Callable[..., tuple[CourseRecord, VersionRecord]]
 
@@ -74,9 +75,17 @@ def verifier_erreur(reponse: Any, statut: int, code: str) -> None:
 def contenu(quiz: dict[str, Any]) -> list[tuple[Any, ...]]:
     """Ce qui doit être identique entre un quiz et sa copie (sans les identifiants)."""
     return [
-        (q["ordre"], q["type"], q["enonce"], q["duree"], q["configuration"])
+        (q["ordre"], q["type"], q["enonce"], q["duree"], q["configuration"], q["image"])
         for q in quiz["questions"]
     ]
+
+
+def illustrer(client: TestClient, id_quiz: int, headers: dict[str, str]) -> dict[str, Any]:
+    """Ajoute une image à la première question du quiz (QM-26) ; renvoie son champ ``image``."""
+    id_question = lire(client, id_quiz, headers)["questions"][0]["idQuestion"]
+    reponse = envoyer(client, id_question, faire_png(), headers)
+    assert reponse.status_code == 200, reponse.text
+    return dict(reponse.json())
 
 
 # --- Cas nominaux -------------------------------------------------------------------------
@@ -175,6 +184,7 @@ def test_source_absente_de_la_version_courante_copie_en_fin_de_support(
 def test_rdup_04_contenu_copie(
     client: TestClient, jeu: dict[str, int], headers_a: dict[str, str]
 ) -> None:
+    image = illustrer(client, jeu["q1"], headers_a)
     source = lire(client, jeu["q1"], headers_a)
 
     copie = dupliquer(client, jeu["q1"], {"idCoursCible": jeu["c2"]}, headers_a).json()
@@ -184,6 +194,34 @@ def test_rdup_04_contenu_copie(
     assert copie["idQuiz"] != source["idQuiz"]
     ids_source = {q["idQuestion"] for q in source["questions"]}
     assert ids_source.isdisjoint(q["idQuestion"] for q in copie["questions"])
+    assert copie["questions"][0]["image"] == image
+
+
+def test_rdup_07_image_retiree_sur_la_source(
+    client: TestClient, jeu: dict[str, int], headers_a: dict[str, str]
+) -> None:
+    image = illustrer(client, jeu["q1"], headers_a)
+    copie = dupliquer(client, jeu["q1"], {"idCoursCible": jeu["c2"]}, headers_a).json()
+    id_question_source = lire(client, jeu["q1"], headers_a)["questions"][0]["idQuestion"]
+
+    retrait = client.delete(f"/api/questions/{id_question_source}/image", headers=headers_a)
+
+    assert retrait.status_code == 204, retrait.text
+    assert lire(client, copie["idQuiz"], headers_a)["questions"][0]["image"] == image
+    assert client.get(image["urlRelative"]).status_code == 200
+
+
+def test_rdup_07_cours_source_supprime(
+    client: TestClient, jeu: dict[str, int], headers_a: dict[str, str]
+) -> None:
+    image = illustrer(client, jeu["q1"], headers_a)
+    copie = dupliquer(client, jeu["q1"], {"idCoursCible": jeu["c2"]}, headers_a).json()
+
+    suppression = client.delete(f"/api/cours/{jeu['c1']}", headers=headers_a)
+
+    assert suppression.status_code == 204, suppression.text
+    assert lire(client, copie["idQuiz"], headers_a)["questions"][0]["image"] == image
+    assert client.get(image["urlRelative"]).status_code == 200
 
 
 def corps_modifie(quiz: dict[str, Any]) -> dict[str, Any]:

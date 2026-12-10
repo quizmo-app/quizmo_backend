@@ -186,8 +186,8 @@ class QuizService:
         """Copy a quiz and its questions into one of the teacher's courses (QM-30).
 
         Controls: source 404/403, body 400, target course 404/403, target presented 409,
-        target page 400. The copy, its questions and its insertion form one transaction;
-        no session or result is copied.
+        target page 400. The copy, its questions, their image links and its insertion form one
+        transaction; no session or result is copied.
         """
         source, _ = self.require_owned_quiz(teacher_id, quiz_id)
         try:
@@ -224,15 +224,7 @@ class QuizService:
             copy_id = self._quizzes.create_quiz(
                 target_id, quiz.title + COPY_SUFFIX, quiz.default_duration, quiz.mode
             )
-            for question in questions:
-                self._quizzes.add_question(
-                    copy_id,
-                    question.position,
-                    question.type,
-                    question.statement,
-                    question.duration,
-                    question.configuration,
-                )
+            self._copy_questions(quiz_id, questions, copy_id)
             if page is None and target_id == quiz.course_id and quiz.insertion_id is not None:
                 previous = next(
                     item
@@ -248,6 +240,25 @@ class QuizService:
                 )
 
         return self.get_quiz(teacher_id, copy_id)
+
+    def _copy_questions(self, quiz_id: int, questions: list[QuestionRecord], copy_id: int) -> None:
+        """Copy the questions of a quiz into its copy (QM-30), with their image links.
+
+        The copy shares each image file (QM-26): the file is deleted only once orphaned.
+        """
+        medias = MediaRepository(self._conn)
+        images = medias.medias_du_quiz(quiz_id)
+        for question in questions:
+            question_copy = self._quizzes.add_question(
+                copy_id,
+                question.position,
+                question.type,
+                question.statement,
+                question.duration,
+                question.configuration,
+            )
+            if question.id in images:
+                medias.associer(question_copy.id, images[question.id].id)
 
     def update_quiz(self, teacher_id: str, quiz_id: int, raw_body: Any) -> QuizDetailResponse:
         """Replace title, default duration and questions in one transaction (CU1.7).
