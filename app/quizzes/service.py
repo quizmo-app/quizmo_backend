@@ -19,7 +19,6 @@ from app.exceptions import (
 )
 from app.medias.repository import MediaRepository
 from app.medias.schemas import ImageQuestion
-from app.quizzes.repository import QuizRepository
 from app.presentations.repository import PresentationRepository
 from app.presentations.service import current_running_quiz_id
 from app.quizzes.bareme import has_correct_answer
