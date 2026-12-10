@@ -20,7 +20,8 @@ from starlette.websockets import WebSocketDisconnect
 
 from app.courses.records import CourseRecord, VersionRecord
 from app.medias.repository import MediaRepository
-from app.sessions.bareme import calculer_points, choix_valides
+from app.quizzes.bareme import calculer_points
+from app.sessions.bareme import choix_valides
 from app.sessions.repository import ParticipantRecord, SessionRepository
 from tests.conftest import TEACHER_A
 
@@ -289,7 +290,53 @@ def test_rp05_horloge_serveur(
 
     attendre(connexions["Alice"], "reponse:accuseReception")
     [points] = points_de(db, seance.etudiants["Alice"])
-    assert calculer_points(True, 11, 20) <= points <= calculer_points(True, 10, 20)
+    assert calculer_points(1000, True, True, 11, 20) <= points <= calculer_points(
+        1000, True, True, 10, 20
+    )
+
+
+def appliquer_bareme(
+    db: sqlite3.Connection, seance: Seance, mode: str, bonus: bool, points: int
+) -> None:
+    """Set the barème of the session's quiz (QM-24), as the teacher did before launching it."""
+    db.execute(
+        "UPDATE quizzes SET mode = ?, bonus_actif = ?"
+        " WHERE id = (SELECT quiz_id FROM questions WHERE id = ?)",
+        (mode, 1 if bonus else 0, seance.questions[0]),
+    )
+    db.execute("UPDATE questions SET points = ? WHERE id = ?", (points, seance.questions[0]))
+
+
+@pytest.mark.parametrize(
+    ("mode", "bonus", "points_question", "secondes", "attendu"),
+    [
+        ("NOTE", False, 500, 10, 500),  # RB-12 : sans bonus, les points de la question
+        ("NOTE", True, 2000, 10, 1500),  # RB-11 : bonus sur les points de la question
+        ("NOTE", True, 0, 0, 0),  # RB-03 : question à 0 point non notée
+        ("SONDAGE", True, 1000, 0, 0),  # RB-14 : un sondage ne rapporte aucun point
+    ],
+)
+def test_qm24_points_selon_le_bareme(
+    client: TestClient,
+    headers_a: dict[str, str],
+    db: sqlite3.Connection,
+    seance: Seance,
+    connexions: dict[str, WebSocketTestSession],
+    mode: str,
+    bonus: bool,
+    points_question: int,
+    secondes: float,
+    attendu: int,
+) -> None:
+    appliquer_bareme(db, seance, mode, bonus, points_question)
+    client.post(seance.question(1, "demarrer"), headers=headers_a)
+    reculer_chrono(db, seance, secondes)
+
+    repondre(connexions["Alice"], seance.questions[0], ["a"])
+
+    attendre(connexions["Alice"], "reponse:accuseReception")
+    [points] = points_de(db, seance.etudiants["Alice"])
+    assert abs(points - attendu) <= 1  # le chrono avance de quelques ms pendant l'envoi
 
 
 # --- RP06 / RP07 : clôture et résultats -----------------------------------------------------

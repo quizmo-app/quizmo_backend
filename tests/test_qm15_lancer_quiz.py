@@ -20,7 +20,8 @@ from app.courses.records import CourseRecord, VersionRecord
 from app.courses.repository import CourseRepository
 from app.quizzes.repository import QuizRepository
 from app.sessions import repository as sessions_repository
-from app.sessions.bareme import calculer_points, qcm_est_correct
+from app.quizzes.bareme import calculer_points
+from app.sessions.bareme import qcm_est_correct
 from app.sessions.repository import SessionRepository
 from tests.conftest import TEACHER_A
 
@@ -400,15 +401,15 @@ def test_rl13_qcm_multiple_partiel_est_faux() -> None:
 
 
 def test_rl13_points_de_500_a_1000_plus_rapide_plus_de_points() -> None:
-    assert calculer_points(True, 0, 30) == 1000
-    assert calculer_points(True, 15, 30) == 750
-    assert calculer_points(True, 30, 30) == 500
-    assert calculer_points(True, 5, 30) > calculer_points(True, 10, 30)
+    assert calculer_points(1000, True, True, 0, 30) == 1000
+    assert calculer_points(1000, True, True, 15, 30) == 750
+    assert calculer_points(1000, True, True, 30, 30) == 500
+    assert calculer_points(1000, True, True, 5, 30) > calculer_points(1000, True, True, 10, 30)
 
 
 def test_rl13_zero_point_si_faux_ou_hors_temps() -> None:
-    assert calculer_points(False, 0, 30) == 0
-    assert calculer_points(True, 30.5, 30) == 0
+    assert calculer_points(1000, True, False, 0, 30) == 0
+    assert calculer_points(1000, True, True, 30.5, 30) == 0
 
 
 # --- RL14 : fin du quiz -------------------------------------------------------------------
