@@ -10,6 +10,7 @@ Résumé du cahier de recette de Zeki (03/12/2026, sprint 2) :
 
 | Méthode | Chemin | Succès |
 |---|---|---|
+| GET | `/api/cours/{idCours}/versions` | 200 : `list[VersionCours]` (versions conservées du cours, de la plus récente à la plus ancienne) |
 | POST | `/api/cours/{idCours}/versions/{idVersion}/restore` | 200 : `CoursDetail` (même DTO que `GET /api/cours/{id}`, enrichi de `origine` et `idVersionSource`) |
 
 Contrôles, dans l'ordre (comme QM-17) : pas d'auth → 401 ; cours inconnu → 404

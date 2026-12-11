@@ -10,6 +10,7 @@ from app.schemas import (
     CoursResume,
     NouvelleVersion,
     PositionInsertion,
+    VersionCours,
 )
 from app.services import cours as service_cours
 
@@ -55,6 +56,12 @@ def lister_cours(enseignant: TeacherDep, db: Db) -> list[CoursResume]:
 def consulter_cours(id_cours: int, enseignant: TeacherDep, db: Db) -> CoursDetail:
     """Ouvrir un cours : version courante, quiz et leaderboards insérés (QM-17)."""
     return service_cours.consulter_cours(db, enseignant, id_cours)
+
+
+@router.get("/{id_cours}/versions")
+def lister_versions(id_cours: int, enseignant: TeacherDep, db: Db) -> list[VersionCours]:
+    """Lister les versions conservées d'un cours, de la plus récente à la plus ancienne (QM-29)."""
+    return service_cours.lister_versions(db, enseignant, id_cours)
 
 
 @router.post("/{id_cours}/versions", dependencies=[COURS_MODIFIABLE])

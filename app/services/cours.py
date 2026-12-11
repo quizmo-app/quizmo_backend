@@ -31,6 +31,7 @@ from app.schemas import (
     InsertionCours,
     NouvelleVersion,
     PositionInsertion,
+    VersionCours,
 )
 from app.services import pdf
 
@@ -196,6 +197,29 @@ def consulter_cours(connexion: sqlite3.Connection, enseignant: str, id_cours: in
     with _base_disponible():
         cours, version = _cours_de(depot, enseignant, id_cours)
         return _detail(depot, cours, version)
+
+
+def lister_versions(
+    connexion: sqlite3.Connection, enseignant: str, id_cours: int
+) -> list[VersionCours]:
+    """Historique des versions conservées d'un cours, de la plus récente à la plus ancienne."""
+    depot = CourseRepository(connexion)
+    with _base_disponible():
+        _cours_de(depot, enseignant, id_cours)
+        nb_quiz_par_version = depot.count_quiz_insertions_by_version(id_cours)
+        return [
+            VersionCours(
+                id_version=version.id,
+                version=version.version_number,
+                nb_pages=version.page_count,
+                est_courante=version.is_active,
+                origine=version.origin,
+                id_version_source=version.source_version_id,
+                nb_quiz=nb_quiz_par_version.get(version.id, 0),
+                date_creation=version.created_at,
+            )
+            for version in depot.list_versions_for_course(id_cours)
+        ]
 
 
 def _reporter_insertions(
