@@ -62,6 +62,19 @@ class NouvelleVersion(CoursDetail):
     alertes: list[Alerte]
 
 
+class VersionCours(ApiModel):
+    """Une version conservée dans l'historique d'un cours (QM-29)."""
+
+    id_version: int
+    version: int
+    nb_pages: int
+    est_courante: bool
+    origine: str
+    id_version_source: int | None = None
+    nb_quiz: int
+    date_creation: str
+
+
 class PositionInsertion(ApiModel):
     """Un élément du corps de PUT /api/cours/{id}/structure."""
 

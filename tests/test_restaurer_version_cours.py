@@ -284,3 +284,71 @@ def test_restauration_reutilise_le_meme_quiz(
 
     apres = client.get(f"/api/cours/{ca['id']}", headers=headers_a).json()
     assert apres["insertions"][0]["idQuiz"] == ca["quiz_id"]
+
+
+# --- GET /api/cours/{id}/versions : historique des versions conservées ---------------------
+
+
+def test_lister_versions_renvoie_historique_decroissant(
+    client: TestClient,
+    ca: dict[str, Any],
+    cb: dict[str, Any],
+    cc: dict[str, Any],
+    headers_a: dict[str, str],
+) -> None:
+    rep_ca = client.get(f"/api/cours/{ca['id']}/versions", headers=headers_a)
+    assert rep_ca.status_code == 200, rep_ca.text
+    versions_ca = rep_ca.json()
+    assert [v["version"] for v in versions_ca] == [2, 1]
+    assert versions_ca[0]["idVersion"] == ca["v2"]
+    assert versions_ca[0]["estCourante"] is True
+    assert versions_ca[0]["nbQuiz"] == 0
+    assert versions_ca[1]["idVersion"] == ca["v1"]
+    assert versions_ca[1]["estCourante"] is False
+    assert versions_ca[1]["origine"] == "IMPORT"
+    assert versions_ca[1]["idVersionSource"] is None
+    assert versions_ca[1]["nbQuiz"] == 1
+    assert versions_ca[1]["nbPages"] == 6
+    assert versions_ca[1]["dateCreation"]
+
+    rep_cb = client.get(f"/api/cours/{cb['id']}/versions", headers=headers_a)
+    assert rep_cb.status_code == 200, rep_cb.text
+    assert [v["version"] for v in rep_cb.json()] == [3, 2, 1]
+    assert [v["nbQuiz"] for v in rep_cb.json()] == [0, 1, 1]
+
+    rep_cc = client.get(f"/api/cours/{cc['id']}/versions", headers=headers_a)
+    assert rep_cc.status_code == 200, rep_cc.text
+    assert len(rep_cc.json()) == 1
+    assert rep_cc.json()[0]["estCourante"] is True
+
+
+def test_lister_versions_reflete_restauration_et_purge(
+    client: TestClient, cb: dict[str, Any], headers_a: dict[str, str]
+) -> None:
+    restaurer(client, cb["id"], cb["v1"], headers_a)  # RR-02 : crée v4, purge v1
+    apres_rr02 = client.get(f"/api/cours/{cb['id']}/versions", headers=headers_a).json()
+    assert [v["version"] for v in apres_rr02] == [4, 3, 2]
+    assert apres_rr02[0]["estCourante"] is True
+    assert apres_rr02[0]["origine"] == "RESTAURATION"
+    assert apres_rr02[0]["idVersionSource"] is None  # v1 a été purgée (ON DELETE SET NULL)
+    assert apres_rr02[0]["nbQuiz"] == 1
+
+    restaurer(client, cb["id"], cb["v3"], headers_a)  # RR-03 : crée v5, purge v2
+    apres_rr03 = client.get(f"/api/cours/{cb['id']}/versions", headers=headers_a).json()
+    assert [v["version"] for v in apres_rr03] == [5, 4, 3]
+    assert apres_rr03[0]["estCourante"] is True
+    assert apres_rr03[0]["origine"] == "RESTAURATION"
+    assert apres_rr03[0]["idVersionSource"] == cb["v3"]
+
+
+def test_lister_versions_droits_et_erreurs(
+    client: TestClient, ca: dict[str, Any], headers_a: dict[str, str], headers_b: dict[str, str]
+) -> None:
+    verifier_erreur(client.get(f"/api/cours/{ca['id']}/versions"), 401, "NON_AUTHENTIFIE")
+    verifier_erreur(
+        client.get(f"/api/cours/{ca['id']}/versions", headers=headers_b), 403, "ACCES_REFUSE"
+    )
+    verifier_erreur(
+        client.get("/api/cours/999999/versions", headers=headers_a), 404, "COURS_INTROUVABLE"
+    )
+    verifier_erreur(client.get("/api/cours/abc/versions", headers=headers_a), 400, "VALIDATION")

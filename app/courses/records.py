@@ -33,6 +33,7 @@ class VersionRecord:
     origin: str
     source_version_id: int | None
     pdf_version_number: int
+    created_at: str = ""
 
 
 @dataclass(frozen=True)

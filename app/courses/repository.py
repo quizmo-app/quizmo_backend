@@ -20,7 +20,7 @@ def _row_to_course(row: sqlite3.Row) -> CourseRecord:
 
 _VERSION_COLUMNS = (
     "id, course_id, version_number, page_count, is_active, page_fingerprints,"
-    " origin, source_version_id, pdf_version_number"
+    " origin, source_version_id, pdf_version_number, created_at"
 )
 
 
@@ -37,6 +37,7 @@ def _row_to_version(row: sqlite3.Row) -> VersionRecord:
         origin=str(row["origin"]),
         source_version_id=int(source_version_id) if source_version_id is not None else None,
         pdf_version_number=int(row["pdf_version_number"]),
+        created_at=str(row["created_at"]),
     )
 
 
@@ -56,7 +57,7 @@ def _row_to_insertion(row: sqlite3.Row) -> InsertionRecord:
     )
 
 
-class CourseRepository:
+class CourseRepository:  # pylint: disable=too-many-public-methods
     """Data access for courses, versions, insertions and leaderboards."""
 
     def __init__(self, connection: sqlite3.Connection) -> None:
@@ -136,6 +137,24 @@ class CourseRepository:
         ).fetchone()
         return int(row["total"])
 
+    def list_versions_for_course(self, course_id: int) -> list[VersionRecord]:
+        """List all kept versions of a course, newest first."""
+        rows = self._conn.execute(
+            f"SELECT {_VERSION_COLUMNS} FROM course_versions"
+            " WHERE course_id = ? ORDER BY version_number DESC",
+            (course_id,),
+        ).fetchall()
+        return [_row_to_version(row) for row in rows]
+
+    def count_quiz_insertions_by_version(self, course_id: int) -> dict[int, int]:
+        """Number of quiz insertions placed on each version of a course."""
+        rows = self._conn.execute(
+            "SELECT id_version, COUNT(*) AS total FROM insertions"
+            " WHERE course_id = ? AND type_element = 'QUIZ' GROUP BY id_version",
+            (course_id,),
+        ).fetchall()
+        return {int(row["id_version"]): int(row["total"]) for row in rows}
+
     def list_insertions_for_version(self, version_id: int) -> list[InsertionRecord]:
         """List quiz and leaderboard insertions on a version in page/ordre order."""
         rows = self._conn.execute(
@@ -185,6 +204,7 @@ class CourseRepository:
             origin="IMPORT",
             source_version_id=None,
             pdf_version_number=1,
+            created_at=now,
         )
         return course, version
 
@@ -219,6 +239,7 @@ class CourseRepository:
             origin="IMPORT",
             source_version_id=None,
             pdf_version_number=next_number,
+            created_at=now,
         )
 
     def create_restored_version(
@@ -261,6 +282,7 @@ class CourseRepository:
             origin="RESTAURATION",
             source_version_id=source.id,
             pdf_version_number=source.pdf_version_number,
+            created_at=now,
         )
 
     def delete_version(self, version_id: int) -> None:
