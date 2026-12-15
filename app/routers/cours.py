@@ -95,6 +95,14 @@ def modifier_structure(
     return service_cours.modifier_structure(db, enseignant, id_cours, positions)
 
 
+@router.delete("/{id_cours}/insertions/{id_insertion}", dependencies=[COURS_MODIFIABLE])
+def retirer_insertion(
+    id_cours: int, id_insertion: int, enseignant: TeacherDep, db: Db
+) -> CoursDetail:
+    """Retirer un quiz (ou un leaderboard) du déroulé sans le supprimer : il reste dans le cours."""
+    return service_cours.retirer_insertion(db, enseignant, id_cours, id_insertion)
+
+
 @router.delete("/{id_cours}", status_code=204, dependencies=[COURS_MODIFIABLE])
 def supprimer_cours(
     id_cours: int,

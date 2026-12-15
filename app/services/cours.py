@@ -3,7 +3,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 from app.courses.pdf_storage import PdfStorage
-from app.courses.records import CourseRecord, VersionRecord
+from app.courses.records import CourseRecord, InsertionRecord, VersionRecord
 from app.courses.repository import CourseRepository
 from app.database import transaction
 from app.exceptions import (
@@ -344,6 +344,8 @@ def modifier_structure(
                 f"La position doit être comprise entre 1 et {version.page_count}"
                 " (nombre de pages du cours)."
             )
+        if position.ordre is not None and position.ordre < 1:
+            raise InvalidPositionError("L'ordre d'un emplacement sur sa page commence à 1.")
         vus.add(position.id_insertion)
 
     try:
@@ -356,10 +358,74 @@ def modifier_structure(
                         position.apres_page,
                         version.page_fingerprints[position.apres_page - 1],
                     )
+            _ranger_pages(depot, version.id, positions)
     except InternalStorageError as erreur:
         raise DatabaseUnavailableError() from erreur
     with _base_disponible():
         return _detail(depot, cours, version)
+
+
+def retirer_insertion(
+    connexion: sqlite3.Connection,
+    enseignant: str,
+    id_cours: int,
+    id_insertion: int,
+) -> CoursDetail:
+    """Retire un emplacement du déroulé de la version courante, sans supprimer ce qu'il place.
+
+    Un quiz retiré reste dans le cours : ``GET /api/cours/{id}/quiz`` le donne avec ``apresPage``
+    nul, et il peut être réinséré (QM-13). Les emplacements suivants de la page remontent d'un rang.
+    """
+    depot = CourseRepository(connexion)
+    verifier_cours_modifiable(connexion, enseignant, id_cours)
+    with _base_disponible():
+        cours, version = _cours_de(depot, enseignant, id_cours)
+        insertions = depot.list_insertions_for_version(version.id)
+
+    retiree = next((insertion for insertion in insertions if insertion.id == id_insertion), None)
+    if retiree is None:
+        raise ResourceMissingError("Cet emplacement n'existe pas dans la version courante du cours.")
+    restantes = [
+        insertion.id
+        for insertion in insertions
+        if insertion.after_page == retiree.after_page and insertion.id != id_insertion
+    ]
+
+    try:
+        with transaction(connexion):
+            depot.delete_insertion(id_insertion)
+            depot.reorder_page(version.id, retiree.after_page, restantes)
+    except (sqlite3.Error, InternalStorageError) as erreur:
+        raise DatabaseUnavailableError() from erreur
+    with _base_disponible():
+        return _detail(depot, cours, version)
+
+
+def _ranger_pages(
+    depot: CourseRepository, id_version: int, positions: list[PositionInsertion]
+) -> None:
+    """Range par `ordre` demandé les pages où un emplacement en précise un.
+
+    Sur une page, l'ordre demandé l'emporte ; un emplacement sans ordre demandé garde son rang
+    actuel (dernier s'il vient d'arriver sur la page). Les rangs sont renumérotés de 1 à n.
+    """
+    demandes: dict[int, int] = {
+        p.id_insertion: p.ordre for p in positions if p.ordre is not None
+    }
+    if not demandes:
+        return
+    pages = {p.apres_page for p in positions if p.ordre is not None}
+    par_page: dict[int, list[InsertionRecord]] = {}
+    for insertion in depot.list_insertions_for_version(id_version):
+        if insertion.after_page in pages:
+            par_page.setdefault(insertion.after_page, []).append(insertion)
+    for page, insertions in par_page.items():
+        # `insertions` est déjà dans l'ordre actuel (apres_page, ordre, id) : le tri est stable.
+        rangees = sorted(
+            insertions,
+            key=lambda i: (demandes.get(i.id, i.ordre), i.id not in demandes),
+        )
+        depot.reorder_page(id_version, page, [i.id for i in rangees])
 
 
 def supprimer_cours(

@@ -80,3 +80,6 @@ class PositionInsertion(ApiModel):
 
     id_insertion: int
     apres_page: int
+    # Facultatif : rang parmi les insertions de la même page (1, 2, …). Absent : l'ordre
+    # actuel est gardé, et une insertion qui change de page passe en dernier.
+    ordre: int | None = None

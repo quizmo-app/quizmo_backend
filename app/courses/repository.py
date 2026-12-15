@@ -384,6 +384,28 @@ class CourseRepository:  # pylint: disable=too-many-public-methods
             (after_page, int(row["max_ordre"]) + 1, page_fingerprint, insertion_id),
         )
 
+    def reorder_page(self, version_id: int, after_page: int, insertion_ids: Sequence[int]) -> None:
+        """Renumber ``ordre`` 1..n on one page, following ``insertion_ids`` (all the page's items).
+
+        Goes through negative values, like ``add_insertion_after``, so that
+        ``UNIQUE (id_version, apres_page, ordre)`` never sees two rows with the same rank.
+        """
+        for rank, insertion_id in enumerate(insertion_ids, start=1):
+            self._conn.execute(
+                "UPDATE insertions SET ordre = ?"
+                " WHERE id = ? AND id_version = ? AND apres_page = ?",
+                (-rank, insertion_id, version_id, after_page),
+            )
+        self._conn.execute(
+            "UPDATE insertions SET ordre = -ordre"
+            " WHERE id_version = ? AND apres_page = ? AND ordre < 0",
+            (version_id, after_page),
+        )
+
+    def delete_insertion(self, insertion_id: int) -> None:
+        """Delete one placement; the quiz or leaderboard it placed stays in the course."""
+        self._conn.execute("DELETE FROM insertions WHERE id = ?", (insertion_id,))
+
     def delete_course(self, course_id: int) -> None:
         """Delete a course; ON DELETE CASCADE removes its versions, quizzes, questions,
         leaderboards, insertions and presentations."""
