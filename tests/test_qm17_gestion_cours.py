@@ -450,6 +450,94 @@ def test_structure_plusieurs_deplacements_et_echange(
         assert insertion.page_fingerprint == version.page_fingerprints[insertion.after_page - 1]
 
 
+def test_structure_ordre_de_deux_quiz_sur_la_meme_page(
+    client: TestClient,
+    jeu: dict[str, int],
+    headers_a: dict[str, str],
+    add_quiz: Callable[..., dict[str, Any]],
+) -> None:
+    """Deux quiz après la page 4 sont inversés : la présentation suit le nouvel ordre."""
+    q3 = add_quiz(headers_a, jeu["bdd"], 4)
+    id_q1 = ids_insertions(client, jeu["bdd"], headers_a)[0]
+    id_q3 = q3["insertion"]["idInsertion"]
+
+    reponse = structurer(
+        client,
+        jeu["bdd"],
+        [
+            {"idInsertion": id_q3, "apresPage": 4, "ordre": 1},
+            {"idInsertion": id_q1, "apresPage": 4, "ordre": 2},
+        ],
+        headers_a,
+    )
+
+    assert reponse.status_code == 200, reponse.text
+    attendu = [(id_q3, 4, 1), (id_q1, 4, 2)]
+    for corps in (reponse.json(), client.get(f"/api/cours/{jeu['bdd']}", headers=headers_a).json()):
+        page_4 = [i for i in corps["insertions"] if i["apresPage"] == 4]
+        assert [(i["idInsertion"], i["apresPage"], i["ordre"]) for i in page_4] == attendu
+    plan = client.get(f"/api/cours/{jeu['bdd']}/presentation", headers=headers_a).json()
+    quiz_apres_4 = [e["idQuiz"] for e in plan["elements"] if e.get("apresPage") == 4]
+    assert quiz_apres_4 == [int(q3["idQuiz"]), jeu["q1"]]
+
+
+def test_structure_ordre_avec_changement_de_page(
+    client: TestClient, jeu: dict[str, int], headers_a: dict[str, str], db: sqlite3.Connection
+) -> None:
+    """L1 rejoint la page 4 en tête ; Q1, sans ordre demandé, garde son rang relatif."""
+    id_q1, id_l1, id_q2 = ids_insertions(client, jeu["bdd"], headers_a)
+
+    reponse = structurer(
+        client,
+        jeu["bdd"],
+        [
+            {"idInsertion": id_q1, "apresPage": 4},
+            {"idInsertion": id_l1, "apresPage": 4, "ordre": 1},
+            {"idInsertion": id_q2, "apresPage": 9},
+        ],
+        headers_a,
+    )
+
+    assert reponse.status_code == 200, reponse.text
+    corps = reponse.json()["insertions"]
+    assert [(i["idInsertion"], i["apresPage"], i["ordre"]) for i in corps] == [
+        (id_l1, 4, 1),
+        (id_q1, 4, 2),
+        (id_q2, 9, 1),
+    ]
+    depot = CourseRepository(db)
+    version = depot.get_active_version(jeu["bdd"])
+    assert version is not None
+    for insertion in depot.list_insertions_for_version(version.id):
+        assert insertion.page_fingerprint == version.page_fingerprints[insertion.after_page - 1]
+
+
+@pytest.mark.parametrize("ordre", [0, -1])
+def test_structure_ordre_invalide(
+    client: TestClient,
+    jeu: dict[str, int],
+    headers_a: dict[str, str],
+    db: sqlite3.Connection,
+    settings: Settings,
+    ordre: int,
+) -> None:
+    id_q1, id_l1, _ = ids_insertions(client, jeu["bdd"], headers_a)
+    avant = etat(client, db, settings, jeu["bdd"], headers_a)
+
+    reponse = structurer(
+        client,
+        jeu["bdd"],
+        [
+            {"idInsertion": id_q1, "apresPage": 8},
+            {"idInsertion": id_l1, "apresPage": 8, "ordre": ordre},
+        ],
+        headers_a,
+    )
+
+    verifier_erreur(reponse, 422, "POSITION_INVALIDE")
+    assert etat(client, db, settings, jeu["bdd"], headers_a) == avant
+
+
 @pytest.mark.parametrize("page", [99, 0, 11, -1])
 def test_t10_position_hors_du_cours(
     client: TestClient,
@@ -541,6 +629,90 @@ def test_structure_sans_jeton_et_cours_inexistant(
     corps = [{"idInsertion": 1, "apresPage": 5}]
     verifier_erreur(structurer(client, jeu["bdd"], corps, None), 401, "NON_AUTHENTIFIE")
     verifier_erreur(structurer(client, 999999, corps, headers_a), 404, "COURS_INTROUVABLE")
+
+
+# --- DELETE /api/cours/{id}/insertions/{idInsertion} : retirer sans supprimer --------------
+
+
+def retirer(client: TestClient, id_cours: int, id_insertion: int, headers: Any) -> Any:
+    """Envoie DELETE /api/cours/{id}/insertions/{idInsertion}."""
+    return client.delete(f"/api/cours/{id_cours}/insertions/{id_insertion}", headers=headers)
+
+
+def test_retirer_un_quiz_le_garde_dans_le_cours(
+    client: TestClient, jeu: dict[str, int], headers_a: dict[str, str], db: sqlite3.Connection
+) -> None:
+    """Q1 quitte le déroulé ; le quiz et ses questions restent, et il peut être réinséré."""
+    id_q1, id_l1, id_q2 = ids_insertions(client, jeu["bdd"], headers_a)
+    questions_avant = db.execute(
+        "SELECT COUNT(*) FROM questions WHERE quiz_id = ?", (jeu["q1"],)
+    ).fetchone()[0]
+
+    reponse = retirer(client, jeu["bdd"], id_q1, headers_a)
+
+    assert reponse.status_code == 200, reponse.text
+    assert [i["idInsertion"] for i in reponse.json()["insertions"]] == [id_l1, id_q2]
+    assert ids_insertions(client, jeu["bdd"], headers_a) == [id_l1, id_q2]
+    assert db.execute("SELECT COUNT(*) FROM quizzes WHERE id = ?", (jeu["q1"],)).fetchone()[0] == 1
+    assert (
+        db.execute("SELECT COUNT(*) FROM questions WHERE quiz_id = ?", (jeu["q1"],)).fetchone()[0]
+        == questions_avant
+    )
+    liste = client.get(f"/api/cours/{jeu['bdd']}/quiz", headers=headers_a).json()
+    assert {q["idQuiz"]: q["apresPage"] for q in liste} == {jeu["q1"]: None, jeu["q2"]: 9}
+
+    version = client.get(f"/api/cours/{jeu['bdd']}", headers=headers_a).json()["idVersion"]
+    reinsere = client.post(
+        f"/api/cours/{jeu['bdd']}/versions/{version}/insertions",
+        json={"idQuiz": jeu["q1"], "apresPage": 2},
+        headers=headers_a,
+    )
+    assert reinsere.status_code == 201, reinsere.text
+
+
+def test_retirer_renumerote_la_page(
+    client: TestClient,
+    jeu: dict[str, int],
+    headers_a: dict[str, str],
+    add_quiz: Callable[..., dict[str, Any]],
+) -> None:
+    """Trois quiz après la page 4 : retirer le premier fait remonter les deux autres."""
+    q3 = add_quiz(headers_a, jeu["bdd"], 4)
+    q4 = add_quiz(headers_a, jeu["bdd"], 4)
+    id_q1 = ids_insertions(client, jeu["bdd"], headers_a)[0]
+
+    reponse = retirer(client, jeu["bdd"], id_q1, headers_a)
+
+    assert reponse.status_code == 200, reponse.text
+    page_4 = [i for i in reponse.json()["insertions"] if i["apresPage"] == 4]
+    assert [(i["idInsertion"], i["ordre"]) for i in page_4] == [
+        (q3["insertion"]["idInsertion"], 1),
+        (q4["insertion"]["idInsertion"], 2),
+    ]
+
+
+def test_retirer_refuse_sans_rien_changer(
+    client: TestClient,
+    jeu: dict[str, int],
+    headers_a: dict[str, str],
+    headers_b: dict[str, str],
+    db: sqlite3.Connection,
+    settings: Settings,
+) -> None:
+    """Emplacement inconnu (404), cours d'un autre (403), sans jeton (401), en séance (409)."""
+    id_q1 = ids_insertions(client, jeu["bdd"], headers_a)[0]
+    avant = etat(client, db, settings, jeu["bdd"], headers_a)
+
+    assert retirer(client, jeu["bdd"], 999999, headers_a).status_code == 404
+    verifier_erreur(retirer(client, jeu["bdd"], id_q1, headers_b), 403, "ACCES_REFUSE")
+    verifier_erreur(retirer(client, jeu["bdd"], id_q1, None), 401, "NON_AUTHENTIFIE")
+    verifier_erreur(retirer(client, 999999, id_q1, headers_a), 404, "COURS_INTROUVABLE")
+    assert etat(client, db, settings, jeu["bdd"], headers_a) == avant
+
+    demarrer_presentation(client, jeu["bdd"], headers_a)
+    avant = etat(client, db, settings, jeu["bdd"], headers_a)
+    verifier_erreur(retirer(client, jeu["bdd"], id_q1, headers_a), 409, "COURS_VERROUILLE")
+    assert etat(client, db, settings, jeu["bdd"], headers_a) == avant
 
 
 # --- DELETE /api/cours/{id} ---------------------------------------------------------------

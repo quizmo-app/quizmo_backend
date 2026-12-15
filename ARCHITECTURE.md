@@ -108,7 +108,12 @@ Points à connaître :
   active. Chaque page a une empreinte (`page_fingerprints`), qui permet de garder les quiz à la bonne
   page quand on importe une nouvelle version (QM-16) ou qu'on en restaure une ancienne.
 - **Insertions** : un quiz est placé `apres_page` N (de 1 au nombre de pages) d'une version, avec un
-  `ordre` s'il y en a plusieurs après la même page.
+  `ordre` s'il y en a plusieurs après la même page. La présentation les joue dans cet ordre ;
+  `PUT /api/cours/{id}/structure` accepte un `ordre` facultatif par emplacement pour le choisir
+  (sans `ordre`, l'ordre actuel est gardé et un emplacement qui change de page passe en dernier).
+  `DELETE /api/cours/{id}/insertions/{idInsertion}` retire un emplacement de la version courante
+  sans supprimer le quiz : il reste dans le cours (`apresPage` nul dans `GET /api/cours/{id}/quiz`)
+  et peut être réinséré (QM-13). La page est renumérotée ; mêmes contrôles 404/403/409 que la structure.
 - **Questions** : `type` (`QCM`, `LIBRE`, `RELIER`) et `configuration` en JSON (options et bonnes
   réponses, réponses acceptées, paires). Les points de la question sont dans `points`, le mode
   (`NOTE` ou `SONDAGE`) et le bonus de rapidité dans `quizzes`.
