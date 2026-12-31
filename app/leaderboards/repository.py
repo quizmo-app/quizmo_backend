@@ -5,6 +5,8 @@ import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from app.database import inserted_id
+
 
 @dataclass(frozen=True)
 class LeaderboardRecord:
@@ -86,6 +88,20 @@ class LeaderboardRepository:
         self._conn.execute(
             "DELETE FROM leaderboard_quizzes WHERE leaderboard_id = ?", (leaderboard_id,)
         )
+        self._insert_links(leaderboard_id, links)
+
+    def create_leaderboard(
+        self, course_id: int, title: str, links: list[tuple[int, float]]
+    ) -> int:
+        """Insert a leaderboard of a course with its ``(quiz_id, coefficient)`` links."""
+        cursor = self._conn.execute(
+            "INSERT INTO leaderboards (course_id, title) VALUES (?, ?)", (course_id, title)
+        )
+        leaderboard_id = inserted_id(cursor)
+        self._insert_links(leaderboard_id, links)
+        return leaderboard_id
+
+    def _insert_links(self, leaderboard_id: int, links: list[tuple[int, float]]) -> None:
         self._conn.executemany(
             "INSERT INTO leaderboard_quizzes (leaderboard_id, quiz_id, coefficient)"
             " VALUES (?, ?, ?)",

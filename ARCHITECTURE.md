@@ -53,7 +53,7 @@ app/
   presentations/      présenter le cours, lancer/clôturer un quiz, servir les pages (QM-14, QM-15)
   medias/             images des questions (QM-26)
   sessions/           séances de quiz en direct, WebSocket, classement, résultats (QM-7, QM-15, QM-21, QM-40)
-  leaderboards/       modifier, supprimer (QM-37) et afficher en animé (QM-35) un leaderboard cumulé
+  leaderboards/       leaderboards cumulés : créer (QM-33), modifier, supprimer (QM-37), afficher en animé (QM-35)
 
 tests/                pytest : un fichier par ticket (test_qm24_bareme_quiz.py...), plus unit/ et integration/
 docs/specs/           résumés des cahiers de recette
@@ -127,6 +127,8 @@ Points à connaître :
   la base.
 - **Leaderboards** : un leaderboard appartient à un cours et cumule des quiz de l'enseignant
   (`leaderboard_quizzes`, avec un `coefficient` > 0), d'un ou de plusieurs de ses cours.
+  `POST /api/leaderboards` le crée dans un cours de l'enseignant (`idCours`), avec ses quiz
+  (coefficient 1 par défaut, liste vide permise).
   `PUT /api/leaderboards/{id}` remplace son nom et toute sa liste de quiz ; une liste vide garde
   un classement vide. `DELETE /api/leaderboards/{id}` le supprime avec ses liens et ses
   emplacements dans le cours (409 si le cours est présenté) ; les quiz et leurs résultats restent.

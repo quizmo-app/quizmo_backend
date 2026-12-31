@@ -1,4 +1,4 @@
-"""Business rules of CU3.3: modify or delete one of the teacher's leaderboards."""
+"""Business rules of CU3.1 and CU3.3: create, modify or delete a teacher's leaderboards."""
 
 import sqlite3
 from collections.abc import Iterator
@@ -7,10 +7,12 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from app.courses.repository import CourseRepository
 from app.database import transaction
 from app.exceptions import (
     AccessDeniedError,
     CourseLockedError,
+    CourseNotFoundError,
     DatabaseUnavailableError,
     InternalStorageError,
     LeaderboardNotFoundError,
@@ -18,7 +20,12 @@ from app.exceptions import (
     ValidationFailedError,
 )
 from app.leaderboards.repository import LeaderboardRecord, LeaderboardRepository
-from app.leaderboards.schemas import LeaderboardResponse, LeaderboardUpdateRequest, QuizLieResponse
+from app.leaderboards.schemas import (
+    LeaderboardCreateRequest,
+    LeaderboardResponse,
+    LeaderboardUpdateRequest,
+    QuizLieResponse,
+)
 from app.presentations.repository import PresentationRepository
 from app.schemas_common import detail_from_pydantic_error
 
@@ -45,6 +52,7 @@ class LeaderboardService:
     def __init__(self, connection: sqlite3.Connection) -> None:
         self._conn = connection
         self._leaderboards = LeaderboardRepository(connection)
+        self._courses = CourseRepository(connection)
         self._presentations = PresentationRepository(connection)
 
     def _owned(self, teacher_id: str, leaderboard_id: int) -> LeaderboardRecord:
@@ -83,15 +91,49 @@ class LeaderboardService:
             # Read again under the write lock: the leaderboard or a quiz may have been
             # deleted in the meantime.
             self._owned(teacher_id, leaderboard_id)
-            owners = self._leaderboards.quiz_owners(quiz_id for quiz_id, _ in links)
-            for quiz_id, _ in links:
-                if quiz_id not in owners:
-                    raise QuizNotFoundError()
-                if owners[quiz_id] != teacher_id:
-                    raise AccessDeniedError(MSG_QUIZ_NOT_OWNED)
+            self._require_owned_quizzes(teacher_id, links)
             self._leaderboards.update_leaderboard(leaderboard_id, payload.nom.strip(), links)
 
         return self.get_leaderboard(teacher_id, leaderboard_id)
+
+    def create_leaderboard(self, teacher_id: str, raw_body: Any) -> LeaderboardResponse:
+        """Create a leaderboard in one of the teacher's courses, with its quizzes (CU3.1).
+
+        The course comes from the body, so the body is validated first (400), then the course
+        (404, 403) and the quizzes (404, 403). No quiz (A1) creates an empty leaderboard.
+        """
+        try:
+            payload = LeaderboardCreateRequest.model_validate(raw_body)
+        except ValidationError as exc:
+            details = [detail_from_pydantic_error(err) for err in exc.errors()]
+            raise ValidationFailedError(details, message=MSG_INVALID) from exc
+        details = payload.valider()
+        if details:
+            raise ValidationFailedError(details, message=MSG_INVALID)
+        assert payload.id_cours is not None and payload.nom is not None
+        links = [(lien.id_quiz, lien.coefficient) for lien in payload.quiz_lies]
+
+        with database_available(), transaction(self._conn):
+            course = self._courses.get_course(payload.id_cours)
+            if course is None:
+                raise CourseNotFoundError()
+            if course.owner_ldap != teacher_id:
+                raise AccessDeniedError()
+            self._require_owned_quizzes(teacher_id, links)
+            leaderboard_id = self._leaderboards.create_leaderboard(
+                course.id, payload.nom.strip(), links
+            )
+
+        return self.get_leaderboard(teacher_id, leaderboard_id)
+
+    def _require_owned_quizzes(self, teacher_id: str, links: list[tuple[int, float]]) -> None:
+        """Every quiz exists (404) and belongs to the teacher, in any of their courses (403)."""
+        owners = self._leaderboards.quiz_owners(quiz_id for quiz_id, _ in links)
+        for quiz_id, _ in links:
+            if quiz_id not in owners:
+                raise QuizNotFoundError()
+            if owners[quiz_id] != teacher_id:
+                raise AccessDeniedError(MSG_QUIZ_NOT_OWNED)
 
     def get_leaderboard(self, teacher_id: str, leaderboard_id: int) -> LeaderboardResponse:
         """Read a leaderboard and its quizzes."""

@@ -1,4 +1,4 @@
-"""HTTP routes of CU3.3 (modify or delete a leaderboard) and CU3.2 (animated display)."""
+"""HTTP routes of CU3.1 to CU3.3: create, display (animated), modify or delete a leaderboard."""
 
 import json
 from typing import Any
@@ -30,6 +30,25 @@ async def _read_json_body(request: Request) -> Any:
         raise ValidationFailedError(
             [ValidationDetail(champ="body", code="CHAMP_INVALIDE", message="Corps JSON invalide")]
         ) from exc
+
+
+@router.post(
+    "",
+    response_model=LeaderboardResponse,
+    response_model_by_alias=True,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_leaderboard(
+    request: Request, response: Response, teacher: TeacherDep, db: DbDep
+) -> LeaderboardResponse:
+    """Configurer un leaderboard : ``{idCours, nom, quizLies: [{idQuiz, coefficient}]}``.
+
+    ``quizLies`` peut être vide ou absent ; le coefficient vaut 1 par défaut.
+    """
+    raw_body = await _read_json_body(request)
+    created = LeaderboardService(db).create_leaderboard(teacher, raw_body)
+    response.headers["Location"] = f"/api/leaderboards/{created.id_leaderboard}"
+    return created
 
 
 @router.put("/{id_leaderboard}", response_model=LeaderboardResponse, response_model_by_alias=True)

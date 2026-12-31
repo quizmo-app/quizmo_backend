@@ -1,4 +1,6 @@
-"""Pydantic models of the CU3.3 leaderboard contract (JSON in camelCase)."""
+"""Pydantic models of the leaderboard contract, CU3.1 to CU3.3 (JSON in camelCase)."""
+
+from collections.abc import Sequence
 
 from pydantic import Field, StrictInt, StrictStr
 
@@ -12,6 +14,54 @@ class QuizLieInput(ApiModel):
     coefficient: float = Field(strict=True, allow_inf_nan=False)
 
 
+class QuizSelectionneInput(QuizLieInput):
+    """A quiz chosen when creating a leaderboard: its coefficient is 1 by default."""
+
+    coefficient: float = Field(default=1.0, strict=True, allow_inf_nan=False)
+
+
+def _details_nom_et_quiz(
+    nom: str | None, quiz_lies: Sequence[QuizLieInput]
+) -> list[ValidationDetail]:
+    """Name not blank, coefficients above 0, each quiz at most once."""
+    details: list[ValidationDetail] = []
+    if nom is None or not nom.strip():
+        details.append(required_detail("nom"))
+    seen: set[int] = set()
+    for index, lien in enumerate(quiz_lies):
+        if lien.coefficient <= 0:
+            details.append(
+                ValidationDetail(
+                    champ=f"quizLies[{index}].coefficient",
+                    code="COEFFICIENT_INVALIDE",
+                    message="Le coefficient doit être supérieur à 0",
+                )
+            )
+        if lien.id_quiz in seen:
+            details.append(
+                ValidationDetail(
+                    champ=f"quizLies[{index}].idQuiz",
+                    code="QUIZ_EN_DOUBLE",
+                    message="Ce quiz est déjà dans le leaderboard",
+                )
+            )
+        seen.add(lien.id_quiz)
+    return details
+
+
+class LeaderboardCreateRequest(ApiModel):
+    """Body of ``POST /api/leaderboards``: the course, the name and the quizzes (may be empty)."""
+
+    id_cours: StrictInt | None = None
+    nom: StrictStr | None = None
+    quiz_lies: list[QuizSelectionneInput] = Field(default_factory=list)
+
+    def valider(self) -> list[ValidationDetail]:
+        """Business rules on the body: course given, then the rules shared with ``PUT``."""
+        details = [] if self.id_cours is not None else [required_detail("idCours")]
+        return details + _details_nom_et_quiz(self.nom, self.quiz_lies)
+
+
 class LeaderboardUpdateRequest(ApiModel):
     """Body of ``PUT /api/leaderboards/{id}``: the new name and the full list of quizzes."""
 
@@ -20,32 +70,9 @@ class LeaderboardUpdateRequest(ApiModel):
 
     def valider(self) -> list[ValidationDetail]:
         """Business rules on the body: name not blank, coefficients above 0, no duplicate."""
-        details: list[ValidationDetail] = []
-        if self.nom is None or not self.nom.strip():
-            details.append(required_detail("nom"))
         if self.quiz_lies is None:
-            details.append(required_detail("quizLies"))
-            return details
-        seen: set[int] = set()
-        for index, lien in enumerate(self.quiz_lies):
-            if lien.coefficient <= 0:
-                details.append(
-                    ValidationDetail(
-                        champ=f"quizLies[{index}].coefficient",
-                        code="COEFFICIENT_INVALIDE",
-                        message="Le coefficient doit être supérieur à 0",
-                    )
-                )
-            if lien.id_quiz in seen:
-                details.append(
-                    ValidationDetail(
-                        champ=f"quizLies[{index}].idQuiz",
-                        code="QUIZ_EN_DOUBLE",
-                        message="Ce quiz est déjà dans le leaderboard",
-                    )
-                )
-            seen.add(lien.id_quiz)
-        return details
+            return _details_nom_et_quiz(self.nom, []) + [required_detail("quizLies")]
+        return _details_nom_et_quiz(self.nom, self.quiz_lies)
 
 
 class QuizLieResponse(ApiModel):
