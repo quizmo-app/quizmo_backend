@@ -63,3 +63,22 @@ class LeaderboardResponse(ApiModel):
     id_cours: int
     nom: str
     quiz_lies: list[QuizLieResponse]
+
+
+class LigneAnimeeResponse(ApiModel):
+    """One line of the animated ranking (CU3.2); ``deltaRang`` > 0 is a rise."""
+
+    rang: int
+    rang_precedent: int | None
+    delta_rang: int | None
+    pseudo: str
+    score: int
+
+
+class ClassementAnimeResponse(ApiModel):
+    """``GET /api/leaderboards/{id}/affichage``: the podium (top 3) and every line."""
+
+    nom: str
+    date_maj: str | None
+    podium: list[LigneAnimeeResponse]
+    lignes: list[LigneAnimeeResponse]

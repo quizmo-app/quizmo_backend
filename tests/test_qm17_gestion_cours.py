@@ -761,6 +761,11 @@ def test_t16_supprimer_un_cours_deja_joue(
         "INSERT INTO leaderboard_quizzes (leaderboard_id, quiz_id, coefficient) VALUES (?, ?, 1)",
         (leaderboard["idLeaderboard"], int(quiz["idQuiz"])),
     )
+    db.execute(
+        "INSERT INTO leaderboard_affichages (leaderboard_id, classement, date_maj)"
+        " VALUES (?, '{}', '2026-01-01T00:00:00+00:00')",
+        (leaderboard["idLeaderboard"],),
+    )
     image = client.post(
         f"/api/questions/{quiz['questions'][0]['idQuestion']}/image",
         files={"image": ("schema.svg", SVG, "image/svg+xml")},

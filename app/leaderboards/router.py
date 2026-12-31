@@ -1,13 +1,20 @@
-"""HTTP routes of CU3.3: modify or delete a leaderboard."""
+"""HTTP routes of CU3.3 (modify or delete a leaderboard) and CU3.2 (animated display)."""
 
 import json
 from typing import Any
 
 from fastapi import APIRouter, Request, Response, status
 
-from app.dependencies import DbDep, TeacherDep
-from app.exceptions import ValidationFailedError
-from app.leaderboards.schemas import LeaderboardResponse
+from app.dependencies import (
+    DbDep,
+    SettingsDep,
+    TeacherDep,
+    get_current_teacher,
+    get_participant_token,
+)
+from app.exceptions import AuthenticationError, ValidationFailedError
+from app.leaderboards.affichage import AnimationClassementService
+from app.leaderboards.schemas import ClassementAnimeResponse, LeaderboardResponse
 from app.leaderboards.service import LeaderboardService
 from app.schemas_common import ValidationDetail
 
@@ -46,3 +53,25 @@ def delete_leaderboard(id_leaderboard: int, teacher: TeacherDep, db: DbDep) -> R
     restent (confirmation sur le front)."""
     LeaderboardService(db).delete_leaderboard(teacher, id_leaderboard)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/{id_leaderboard}/affichage",
+    response_model=ClassementAnimeResponse,
+    response_model_by_alias=True,
+)
+def afficher_leaderboard(
+    id_leaderboard: int, request: Request, settings: SettingsDep, db: DbDep
+) -> ClassementAnimeResponse:
+    """Podium et classement animés d'un leaderboard : ``rangPrecedent`` et ``deltaRang`` par
+    rapport au classement affiché avant.
+
+    Lu par l'enseignant du cours (JWT) ou par un étudiant d'une séance d'un de ses quiz (jeton
+    de participant en ``Authorization: Bearer``).
+    """
+    service = AnimationClassementService(db)
+    try:
+        teacher = get_current_teacher(request, settings)
+    except AuthenticationError:
+        return service.pour_participant(get_participant_token(request), id_leaderboard)
+    return service.pour_enseignant(teacher, id_leaderboard)

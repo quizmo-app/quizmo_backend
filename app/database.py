@@ -67,6 +67,15 @@ CREATE TABLE IF NOT EXISTS leaderboard_quizzes (
     PRIMARY KEY (leaderboard_id, quiz_id)
 );
 
+-- CU3.2 : dernier classement affiché d'un leaderboard ({pseudo: [rang, score]}) et celui
+-- d'avant ({pseudo: rang}, NULL au premier affichage), pour animer les montées et descentes.
+CREATE TABLE IF NOT EXISTS leaderboard_affichages (
+    leaderboard_id INTEGER PRIMARY KEY REFERENCES leaderboards(id) ON DELETE CASCADE,
+    classement TEXT NOT NULL,
+    rangs_precedents TEXT,
+    date_maj TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS insertions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,

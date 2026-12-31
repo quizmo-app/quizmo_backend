@@ -31,7 +31,7 @@ MSG_LOCKED = (
 
 
 @contextmanager
-def _database_available() -> Iterator[None]:
+def database_available() -> Iterator[None]:
     """A SQLite failure, while reading or writing, becomes a 503 BDD_INDISPONIBLE."""
     try:
         yield
@@ -57,7 +57,7 @@ class LeaderboardService:
 
     def require_owned_leaderboard(self, teacher_id: str, leaderboard_id: int) -> None:
         """Controls before the body is read: 404, then 403."""
-        with _database_available():
+        with database_available():
             self._owned(teacher_id, leaderboard_id)
 
     def update_leaderboard(
@@ -79,7 +79,7 @@ class LeaderboardService:
         assert payload.nom is not None and payload.quiz_lies is not None
         links = [(lien.id_quiz, lien.coefficient) for lien in payload.quiz_lies]
 
-        with _database_available(), transaction(self._conn):
+        with database_available(), transaction(self._conn):
             # Read again under the write lock: the leaderboard or a quiz may have been
             # deleted in the meantime.
             self._owned(teacher_id, leaderboard_id)
@@ -95,7 +95,7 @@ class LeaderboardService:
 
     def get_leaderboard(self, teacher_id: str, leaderboard_id: int) -> LeaderboardResponse:
         """Read a leaderboard and its quizzes."""
-        with _database_available():
+        with database_available():
             leaderboard = self._owned(teacher_id, leaderboard_id)
             linked = self._leaderboards.list_linked_quizzes(leaderboard_id)
         return LeaderboardResponse(
@@ -116,10 +116,10 @@ class LeaderboardService:
         Removing it changes the course structure, so a course being presented is locked (409),
         as for a quiz (CU1.7).
         """
-        with _database_available():
+        with database_available():
             leaderboard = self._owned(teacher_id, leaderboard_id)
             self._require_not_presented(leaderboard.course_id)
-        with _database_available(), transaction(self._conn):
+        with database_available(), transaction(self._conn):
             leaderboard = self._owned(teacher_id, leaderboard_id)
             self._require_not_presented(leaderboard.course_id)
             self._leaderboards.delete_leaderboard(leaderboard_id)

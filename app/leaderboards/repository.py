@@ -1,5 +1,6 @@
-"""SQLite persistence layer for leaderboards and the quizzes they aggregate (CU3.3)."""
+"""SQLite persistence layer for leaderboards, their quizzes and their display (CU3.2, CU3.3)."""
 
+import json
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -95,3 +96,76 @@ class LeaderboardRepository:
         """Delete a leaderboard; ON DELETE CASCADE removes its quiz links and its insertions
         in the course versions. The quizzes and their results stay."""
         self._conn.execute("DELETE FROM leaderboards WHERE id = ?", (leaderboard_id,))
+
+    def counted_sessions(self, leaderboard_id: int) -> list[tuple[int, float]]:
+        """``(session_id, coefficient)`` of each linked quiz that counts in the ranking (CU3.2).
+
+        For each linked quiz, its latest session not cancelled with at least one closed question
+        (as in QM-40). A Sondage quiz has no points (QM-24 RB-14), so it never counts.
+        """
+        rows = self._conn.execute(
+            """
+            SELECT lq.coefficient,
+                   (SELECT s.id FROM quiz_sessions s
+                    WHERE s.quiz_id = lq.quiz_id AND s.state <> 'ANNULEE'
+                      AND s.derniere_question_fermee > 0
+                    ORDER BY s.id DESC LIMIT 1) AS session_id
+            FROM leaderboard_quizzes lq JOIN quizzes q ON q.id = lq.quiz_id
+            WHERE lq.leaderboard_id = ? AND q.mode <> 'SONDAGE'
+            ORDER BY lq.quiz_id
+            """,
+            (leaderboard_id,),
+        ).fetchall()
+        return [
+            (int(row["session_id"]), float(row["coefficient"]))
+            for row in rows
+            if row["session_id"] is not None
+        ]
+
+    def is_linked_quiz(self, leaderboard_id: int, quiz_id: int) -> bool:
+        """The quiz is one of those the leaderboard aggregates."""
+        row = self._conn.execute(
+            "SELECT 1 FROM leaderboard_quizzes WHERE leaderboard_id = ? AND quiz_id = ?",
+            (leaderboard_id, quiz_id),
+        ).fetchone()
+        return row is not None
+
+    def get_affichage(
+        self, leaderboard_id: int
+    ) -> tuple[dict[str, list[int]], dict[str, int] | None, str] | None:
+        """Last displayed ranking ``{pseudo: [rang, score]}``, the one before ``{pseudo: rang}``
+        (``None`` before the first change) and the time of the last change."""
+        row = self._conn.execute(
+            "SELECT classement, rangs_precedents, date_maj FROM leaderboard_affichages"
+            " WHERE leaderboard_id = ?",
+            (leaderboard_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        precedents = row["rangs_precedents"]
+        return (
+            json.loads(row["classement"]),
+            json.loads(precedents) if precedents is not None else None,
+            str(row["date_maj"]),
+        )
+
+    def save_affichage(
+        self,
+        leaderboard_id: int,
+        classement: dict[str, list[int]],
+        precedents: dict[str, int] | None,
+        date_maj: str,
+    ) -> None:
+        """Store the ranking just computed and the one it replaces."""
+        self._conn.execute(
+            "INSERT INTO leaderboard_affichages"
+            " (leaderboard_id, classement, rangs_precedents, date_maj) VALUES (?, ?, ?, ?)"
+            " ON CONFLICT (leaderboard_id) DO UPDATE SET classement = excluded.classement,"
+            " rangs_precedents = excluded.rangs_precedents, date_maj = excluded.date_maj",
+            (
+                leaderboard_id,
+                json.dumps(classement, ensure_ascii=False),
+                json.dumps(precedents, ensure_ascii=False) if precedents is not None else None,
+                date_maj,
+            ),
+        )
