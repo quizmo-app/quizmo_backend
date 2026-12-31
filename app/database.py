@@ -142,6 +142,20 @@ CREATE TABLE IF NOT EXISTS reponses (
     submitted_at TEXT NOT NULL,
     UNIQUE (participant_id, question_id)
 );
+
+-- CU1.1 : échecs de connexion par identifiant (blocage temporaire contre la force brute) et
+-- jetons révoqués par la déconnexion, gardés jusqu'à leur expiration. Aucun mot de passe.
+CREATE TABLE IF NOT EXISTS login_echecs (
+    identifiant TEXT PRIMARY KEY,
+    nb_echecs INTEGER NOT NULL,
+    premier_echec TEXT NOT NULL,
+    bloque_jusqua TEXT
+);
+
+CREATE TABLE IF NOT EXISTS jetons_revoques (
+    jti TEXT PRIMARY KEY,
+    expire_a TEXT NOT NULL
+);
 """
 
 

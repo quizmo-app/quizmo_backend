@@ -43,6 +43,42 @@ class AuthenticationError(AppError):
     default_message = "Session absente ou expirée"
 
 
+class InvalidCredentialsError(AppError):
+    """LDAP refused the identifier or the password (CU1.1 A1): one message for both."""
+
+    status_code = 401
+    code = "IDENTIFIANTS_INVALIDES"
+    default_message = "Identifiant ou mot de passe incorrect."
+
+
+class TooManyAttemptsError(AppError):
+    """Login blocked after too many failures (CU1.1 A2); carries the seconds left."""
+
+    status_code = 429
+    code = "TROP_DE_TENTATIVES"
+
+    def __init__(self, duree_restante: int) -> None:
+        minutes = max(1, -(-duree_restante // 60))
+        super().__init__(
+            "Trop de tentatives de connexion. Réessayez dans "
+            f"{minutes} minute{'s' if minutes > 1 else ''}."
+        )
+        self.duree_restante = duree_restante
+
+    def to_payload(self) -> dict[str, Any]:
+        payload = super().to_payload()
+        payload["dureeRestante"] = self.duree_restante
+        return payload
+
+
+class LdapUnavailableError(AppError):
+    """The IUT directory cannot be reached (CU1.1 A3)."""
+
+    status_code = 503
+    code = "LDAP_INDISPONIBLE"
+    default_message = "L'annuaire de l'IUT ne répond pas. Réessayez dans quelques minutes."
+
+
 class SessionExpiredError(AppError):
     """Missing, expired or invalid session (QM-13 CA7)."""
 

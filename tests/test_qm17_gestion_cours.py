@@ -719,9 +719,11 @@ def test_retirer_refuse_sans_rien_changer(
 
 
 def tables(db: sqlite3.Connection) -> list[str]:
-    """Toutes les tables du schéma (hors table interne de SQLite)."""
+    """Toutes les tables du schéma (hors table interne de SQLite et tables de la connexion,
+    CU1.1, qui ne dépendent d'aucun cours)."""
     lignes = db.execute(
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+        " AND name NOT IN ('login_echecs', 'jetons_revoques')"
     ).fetchall()
     return [ligne["name"] for ligne in lignes]
 

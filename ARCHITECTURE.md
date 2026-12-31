@@ -43,7 +43,7 @@ app/
   exceptions.py       AppError et ses sous-classes, traduction en réponses JSON
   schemas_common.py   ApiModel : modèle Pydantic de base (JSON en camelCase)
 
-  auth/               /api/auth : enseignant connecté (JWT), déconnexion
+  auth/               /api/auth : connexion LDAP, enseignant connecté (JWT), déconnexion (QM-10)
   routers/cours.py    /api/cours : import, liste, versions, structure, suppression (QM-11, QM-16, QM-17)
   services/           logique des cours (cours.py) et contrôle des PDF (pdf.py)
   schemas.py          modèles Pydantic des cours
@@ -146,7 +146,13 @@ d'un fichier, le fichier est supprimé.
 
 - **Enseignant** : JWT (`HS256`, clé `QUIZMO_SECRET_KEY`), envoyé en `Authorization: Bearer` ou
   dans un cookie (`access_token` ou `session`). L'identifiant de l'enseignant est le `sub` du jeton.
-  La connexion LDAP (qui délivre le jeton) n'est pas encore faite.
+- **Connexion (CU1.1)** : `POST /api/auth/login {identifiant, motDePasse}` suit le process LDAP de
+  l'équipe (`auth/ldap_client.py`) : recherche anonyme du DN par `uid`, bind avec ce DN et le mot de
+  passe, puis lecture de `cn`. Seul un compte de `ou=profs` reçoit un jeton (un étudiant : 403).
+  Le mot de passe n'est ni stocké ni journalisé. Après 5 échecs en 10 minutes, l'identifiant est
+  bloqué 10 minutes (429, table `login_echecs`). Réponse : `{jetonSession, expireA, enseignant}`.
+- **Déconnexion** : `POST /api/auth/logout` inscrit le `jti` du jeton dans `jetons_revoques`
+  jusqu'à son expiration ; `get_current_teacher` refuse ensuite ce jeton (401).
 - **Mode développement** : si `QUIZMO_UTILISATEUR_DEV` est défini, une requête sans en-tête ni
   cookie est traitée comme cet enseignant. Les tests ne le définissent pas.
 - **Étudiant** : pas de compte. À l'arrivée dans une séance, il reçoit un jeton opaque
@@ -223,6 +229,10 @@ Règles importantes :
 | `QUIZMO_DATABASE_PATH` | fichier SQLite | `data/quizmo.db` |
 | `QUIZMO_STORAGE_DIR` | dossier des PDF et des images | `storage/` |
 | `QUIZMO_UTILISATEUR_DEV` | enseignant de démonstration (développement uniquement) | aucun |
+| `QUIZMO_LDAP_HOST` | annuaire LDAP de l'IUT (sans lui, la connexion répond 503) | aucun |
+| `QUIZMO_LDAP_PORT` | port de l'annuaire | `389` |
+| `QUIZMO_LDAP_BASE_DN` | base de la recherche des comptes | `ou=utilisateurs,o=iut.univ-paris8.fr` |
+| `QUIZMO_LDAP_USE_TLS` | STARTTLS vers l'annuaire (obligatoire en production) | `false` |
 
 Les origines autorisées par CORS sont celles du front de développement (`http://localhost:5173`).
 
@@ -247,6 +257,7 @@ tag `vX.Y.Z` (`.github/workflows/docker-publish.yml`) et lance les tests sur cha
 
 - Pas encore de route pour qu'un étudiant rejoigne une séance : les participants ne sont créés
   que par les tests (`SessionRepository.add_participant`).
-- Pas encore de connexion LDAP : en développement, l'enseignant vient de `QUIZMO_UTILISATEUR_DEV`.
+- Sans `QUIZMO_LDAP_HOST`, la connexion répond 503 : en développement, l'enseignant vient de
+  `QUIZMO_UTILISATEUR_DEV`.
 - SQLite et l'état en mémoire du direct limitent le back à un seul processus.
 - En mode Sondage, la séance envoie encore la bonne réponse et un classement (RB-14).
