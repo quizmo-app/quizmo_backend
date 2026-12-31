@@ -135,6 +135,14 @@ class QuizNotFoundError(ResourceNotFoundError):
     default_message = "Quiz introuvable"
 
 
+class LeaderboardNotFoundError(ResourceNotFoundError):
+    """Unknown leaderboard (CU3.3)."""
+
+    code = "LEADERBOARD_INTROUVABLE"
+    default_message = "Leaderboard introuvable"
+    default_action = "Recharger la liste des leaderboards"
+
+
 class VersionNotFoundError(ResourceNotFoundError):
     """Unknown course version."""
 

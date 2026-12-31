@@ -53,6 +53,7 @@ app/
   presentations/      présenter le cours, lancer/clôturer un quiz, servir les pages (QM-14, QM-15)
   medias/             images des questions (QM-26)
   sessions/           séances de quiz en direct, WebSocket, classement, résultats (QM-7, QM-15, QM-21, QM-40)
+  leaderboards/       modifier, supprimer (QM-37) et afficher en animé (QM-35) un leaderboard cumulé
 
 tests/                pytest : un fichier par ticket (test_qm24_bareme_quiz.py...), plus unit/ et integration/
 docs/specs/           résumés des cahiers de recette
@@ -93,6 +94,10 @@ erDiagram
     courses ||--o{ presentations : "est présenté"
     course_versions ||--o{ insertions : "place des quiz"
     quizzes ||--o{ insertions : "placé dans"
+    courses ||--o{ leaderboards : contient
+    leaderboards ||--o{ leaderboard_quizzes : cumule
+    quizzes ||--o{ leaderboard_quizzes : "compte dans"
+    leaderboards ||--o| leaderboard_affichages : "dernier affiché"
     quizzes ||--o{ questions : contient
     questions ||--o| question_medias : "a une image"
     medias ||--o{ question_medias : "partagé par"
@@ -120,6 +125,16 @@ Points à connaître :
 - **Une seule activité à la fois** : un cours n'a qu'une présentation non terminée, et un quiz
   qu'une séance active (`SALLE_ATTENTE` ou `EN_COURS`). Des index uniques partiels l'imposent dans
   la base.
+- **Leaderboards** : un leaderboard appartient à un cours et cumule des quiz de l'enseignant
+  (`leaderboard_quizzes`, avec un `coefficient` > 0), d'un ou de plusieurs de ses cours.
+  `PUT /api/leaderboards/{id}` remplace son nom et toute sa liste de quiz ; une liste vide garde
+  un classement vide. `DELETE /api/leaderboards/{id}` le supprime avec ses liens et ses
+  emplacements dans le cours (409 si le cours est présenté) ; les quiz et leurs résultats restent.
+  `GET /api/leaderboards/{id}/affichage` (CU3.2) cumule, par pseudo, les points de la dernière
+  séance de chaque quiz (ni annulée, ni sans question fermée, pas en Sondage) multipliés par son
+  coefficient. `leaderboard_affichages` mémorise le dernier classement et celui d'avant : tant que
+  le classement ne change pas, tous les écrans reçoivent le même `rangPrecedent`. Lecture par
+  l'enseignant du cours ou par un étudiant d'une séance d'un de ses quiz (jeton de participant).
 - **Réponses** : les points sont calculés et enregistrés au moment de la réponse ; modifier le
   barème ensuite ne change pas les scores d'une séance déjà jouée.
 
