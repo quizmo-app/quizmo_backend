@@ -1,5 +1,5 @@
-"""HTTP routes for quiz sessions: QM-15 (teacher side), QM-40 (classement, student side),
-QM-21 (results of a question) and the QM-7 live WebSocket.
+"""HTTP routes for quiz sessions: QM-15 (teacher side), QM-28 (closing), QM-40 (classement,
+student side), QM-21 (results of a question) and the QM-7 live WebSocket.
 
 A session is created by ``POST /api/cours/{id}/presentation/quiz/lancer`` (presentations).
 The routes that open or close a question are ``async``: they publish the live events.
@@ -23,6 +23,7 @@ from app.dependencies import (
     get_current_teacher,
 )
 from app.exceptions import AccessDeniedError, AppError, SessionNotFoundError
+from app.sessions.cloture import ClotureSessionService
 from app.sessions.direct import Diffuseur, compteur, message, question_debut
 from app.sessions.repository import ParticipantRecord, SessionRecord, SessionRepository
 from app.sessions.schemas import (
@@ -66,6 +67,24 @@ def get_session(id_session: int, teacher: TeacherDep, db: DbDep) -> SessionQuizR
 def cancel_session(id_session: int, teacher: TeacherDep, db: DbDep) -> SessionQuizResponse:
     """Cancel the session while still in the waiting room."""
     return SessionService(db).cancel(teacher, id_session)
+
+
+@router.post(
+    "/{code}/cloturer", response_model=SessionQuizResponse, response_model_by_alias=True
+)
+async def cloturer_seance(
+    code: str,
+    teacher: TeacherDep,
+    db: DbDep,
+    settings: SettingsDep,
+    diffuseur: DiffuseurDep,
+) -> SessionQuizResponse:
+    """QM-28 : clôturer la séance du code (salle d'attente, en cours ou après la dernière
+    question). Le code expire, ``question:fin`` part si une question était ouverte, puis
+    ``session:fin`` à tous les écrans ; 409 sans diffusion si elle est déjà clôturée."""
+    avant, reponse = ClotureSessionService(db).cloturer_seance(teacher, code)
+    await diffuseur.publier_transition(db, avant, settings.database_path)
+    return reponse
 
 
 @router.post(

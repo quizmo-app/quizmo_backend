@@ -52,7 +52,7 @@ app/
   insertions/         placer un quiz dans une version du cours (QM-13)
   presentations/      présenter le cours, lancer/clôturer un quiz, servir les pages (QM-14, QM-15)
   medias/             images des questions (QM-26)
-  sessions/           séances de quiz en direct, WebSocket, classement, résultats (QM-7, QM-15, QM-21, QM-40)
+  sessions/           séances de quiz en direct, WebSocket, classement, résultats, clôture (QM-7, QM-15, QM-21, QM-28, QM-40)
 
 tests/                pytest : un fichier par ticket (test_qm24_bareme_quiz.py...), plus unit/ et integration/
 docs/specs/           résumés des cahiers de recette
@@ -191,18 +191,24 @@ Le déroulé d'un quiz en classe :
    correction et le classement.
 6. Après la dernière question, la séance passe en `TERMINEE` (`session:fin`), puis l'enseignant
    revient au cours (`.../presentation/quiz/cloturer`).
+7. L'enseignant peut aussi clôturer la séance à tout moment avec son code
+   (`POST /api/sessions/{code}/cloturer`, QM-28) : une question ouverte est d'abord fermée, la
+   séance passe en `TERMINEE`, son code expire, `session:fin` part à tous les écrans et la
+   présentation revient au cours. Une séance déjà terminée ou annulée donne un 409.
 
 ```mermaid
 stateDiagram-v2
     [*] --> SALLE_ATTENTE : lancer
     SALLE_ATTENTE --> EN_COURS : démarrer
     SALLE_ATTENTE --> ANNULEE : annuler
-    EN_COURS --> TERMINEE : après la dernière question
+    EN_COURS --> TERMINEE : après la dernière question, ou clôturer
+    SALLE_ATTENTE --> TERMINEE : clôturer
 ```
 
 Le WebSocket envoie des messages `{"type": "...", "donnees": {...}}` : `question:debut`,
 `compteur:maj`, `question:fin`, `classement:maj`, `session:fin`, et répond `reponse:accuseReception`
-ou `reponse:refusee` à un étudiant.
+ou `reponse:refusee` à un étudiant. `session:fin` porte le podium final (`classement`), le code
+de la séance (`codeSession`), son `statut` et l'heure de clôture (`clotureeA`).
 
 Règles importantes :
 
