@@ -58,6 +58,15 @@ CREATE TABLE IF NOT EXISTS leaderboards (
     title TEXT NOT NULL
 );
 
+-- CU3.3 : quiz cumulés par un leaderboard, chacun avec son coefficient. Supprimer le
+-- leaderboard ou le quiz supprime le lien, jamais le quiz ni ses résultats.
+CREATE TABLE IF NOT EXISTS leaderboard_quizzes (
+    leaderboard_id INTEGER NOT NULL REFERENCES leaderboards(id) ON DELETE CASCADE,
+    quiz_id INTEGER NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
+    coefficient REAL NOT NULL CHECK (coefficient > 0),
+    PRIMARY KEY (leaderboard_id, quiz_id)
+);
+
 CREATE TABLE IF NOT EXISTS insertions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,

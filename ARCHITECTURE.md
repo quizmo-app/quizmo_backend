@@ -53,6 +53,7 @@ app/
   presentations/      présenter le cours, lancer/clôturer un quiz, servir les pages (QM-14, QM-15)
   medias/             images des questions (QM-26)
   sessions/           séances de quiz en direct, WebSocket, classement, résultats (QM-7, QM-15, QM-21, QM-40)
+  leaderboards/       modifier ou supprimer un leaderboard cumulé (QM-37)
 
 tests/                pytest : un fichier par ticket (test_qm24_bareme_quiz.py...), plus unit/ et integration/
 docs/specs/           résumés des cahiers de recette
@@ -93,6 +94,9 @@ erDiagram
     courses ||--o{ presentations : "est présenté"
     course_versions ||--o{ insertions : "place des quiz"
     quizzes ||--o{ insertions : "placé dans"
+    courses ||--o{ leaderboards : contient
+    leaderboards ||--o{ leaderboard_quizzes : cumule
+    quizzes ||--o{ leaderboard_quizzes : "compte dans"
     quizzes ||--o{ questions : contient
     questions ||--o| question_medias : "a une image"
     medias ||--o{ question_medias : "partagé par"
@@ -120,6 +124,11 @@ Points à connaître :
 - **Une seule activité à la fois** : un cours n'a qu'une présentation non terminée, et un quiz
   qu'une séance active (`SALLE_ATTENTE` ou `EN_COURS`). Des index uniques partiels l'imposent dans
   la base.
+- **Leaderboards** : un leaderboard appartient à un cours et cumule des quiz de l'enseignant
+  (`leaderboard_quizzes`, avec un `coefficient` > 0), d'un ou de plusieurs de ses cours.
+  `PUT /api/leaderboards/{id}` remplace son nom et toute sa liste de quiz ; une liste vide garde
+  un classement vide. `DELETE /api/leaderboards/{id}` le supprime avec ses liens et ses
+  emplacements dans le cours (409 si le cours est présenté) ; les quiz et leurs résultats restent.
 - **Réponses** : les points sont calculés et enregistrés au moment de la réponse ; modifier le
   barème ensuite ne change pas les scores d'une séance déjà jouée.
 
