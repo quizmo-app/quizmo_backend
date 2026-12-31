@@ -161,6 +161,15 @@ class SessionRepository:
         ).fetchone()
         return _row_to_session(row) if row is not None else None
 
+    def get_latest_by_code(self, code: str) -> SessionRecord | None:
+        """The session using ``code``: the active one, otherwise the latest closed one (QM-28)."""
+        row = self._conn.execute(
+            f"SELECT {_SESSION_COLUMNS} FROM quiz_sessions WHERE code = ?"
+            " ORDER BY state IN ('SALLE_ATTENTE', 'EN_COURS') DESC, id DESC LIMIT 1",
+            (code,),
+        ).fetchone()
+        return _row_to_session(row) if row is not None else None
+
     def count_participants(self, session_id: int) -> int:
         """Number of students in the session."""
         row = self._conn.execute(

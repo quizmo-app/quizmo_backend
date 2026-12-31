@@ -192,3 +192,11 @@ class ClassementEvenement(ApiModel):
     """``classement:maj`` after each question, ``session:fin`` (final podium) at the end."""
 
     classement: list[LigneClassementResponse]
+
+
+class SessionFinEvenement(ClassementEvenement):
+    """``session:fin``: the final podium, plus the closed code and closing time (QM-28)."""
+
+    code_session: str
+    statut: str
+    cloturee_a: str | None

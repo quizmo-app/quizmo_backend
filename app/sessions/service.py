@@ -213,6 +213,10 @@ class SessionService:
 
     # --- Teacher routes ---------------------------------------------------------------------
 
+    def require_owned_session(self, teacher_id: str, session_id: int) -> SessionRecord:
+        """The session exists (404) and its quiz is in one of the teacher's courses (403)."""
+        return self._require_owned_session(teacher_id, session_id)
+
     def get_state(self, teacher_id: str, session_id: int) -> SessionQuizResponse:
         """Current state of a session owned by ``teacher_id``."""
         return self.describe(self._require_owned_session(teacher_id, session_id))

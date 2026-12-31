@@ -30,6 +30,7 @@ from app.sessions.schemas import (
     QuestionFinEnseignant,
     QuestionFinEtudiant,
     RepartitionChoix,
+    SessionFinEvenement,
 )
 from app.sessions.service import SessionService, classer, etat_question, secondes_ecoulees
 
@@ -111,6 +112,14 @@ def classement(
     lignes: list[LigneClassementResponse] = []
     if not _est_sondage(connexion, session):
         lignes = classer(SessionRepository(connexion).classement(session.id))
+    if type_evenement == "session:fin":
+        fin = SessionFinEvenement(
+            classement=lignes,
+            code_session=session.code,
+            statut=session.state,
+            cloturee_a=session.ended_at,
+        )
+        return "tous", message(type_evenement, fin)
     return "tous", message(type_evenement, ClassementEvenement(classement=lignes))
 
 
