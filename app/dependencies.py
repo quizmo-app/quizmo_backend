@@ -7,7 +7,9 @@ from typing import Annotated
 from fastapi import Depends, Request
 from fastapi.requests import HTTPConnection
 
-from app.auth.jwt_handler import decode_access_token
+from app.auth.jwt_handler import decode_token_claims
+from app.auth.ldap_client import Ldap3Client, LdapClient
+from app.auth.repository import AuthRepository
 from app.config import Settings
 from app.courses.pdf_storage import PdfStorage
 from app.database import connect
@@ -64,6 +66,40 @@ def _extract_token(request: HTTPConnection) -> str:
     raise AuthenticationError()
 
 
+def find_token(request: HTTPConnection) -> str | None:
+    """The Bearer header or session cookie token, if any (CU1.1 logout)."""
+    try:
+        return _extract_token(request)
+    except AuthenticationError:
+        return None
+
+
+def _teacher_from_token(token: str, settings: Settings) -> str:
+    """Subject of a valid token that was not revoked by a logout (CU1.1)."""
+    claims = decode_token_claims(token, settings)
+    subject = claims.get("sub")
+    if not isinstance(subject, str) or not subject:
+        raise AuthenticationError()
+    jti = claims.get("jti")
+    if isinstance(jti, str):
+        try:
+            connection = connect(settings.database_path)
+            try:
+                revoked = AuthRepository(connection).est_revoque(jti)
+            finally:
+                connection.close()
+        except sqlite3.Error as exc:
+            raise DatabaseUnavailableError() from exc
+        if revoked:
+            raise AuthenticationError()
+    return subject
+
+
+def get_ldap_client(settings: Annotated[Settings, Depends(get_settings)]) -> LdapClient:
+    """IUT directory client (replaced by a fake in the tests)."""
+    return Ldap3Client(settings)
+
+
 def get_participant_token(request: Request) -> str:
     """Extract a student's opaque session token (QM-40) from the Authorization header.
 
@@ -90,7 +126,7 @@ def get_current_teacher(
     if dev_teacher:
         return dev_teacher
     token = _extract_token(request)
-    return decode_access_token(token, settings)
+    return _teacher_from_token(token, settings)
 
 
 def get_current_teacher_qm13(
@@ -103,7 +139,7 @@ def get_current_teacher_qm13(
         return dev_teacher
     try:
         token = _extract_token(request)
-        return decode_access_token(token, settings)
+        return _teacher_from_token(token, settings)
     except AuthenticationError as exc:
         raise SessionExpiredError() from exc
 
@@ -115,3 +151,4 @@ PdfStorageDep = Annotated[PdfStorage, Depends(get_pdf_storage)]
 TeacherDep = Annotated[str, Depends(get_current_teacher)]
 InsertionsTeacherDep = Annotated[str, Depends(get_current_teacher_qm13)]
 ParticipantTokenDep = Annotated[str, Depends(get_participant_token)]
+LdapClientDep = Annotated[LdapClient, Depends(get_ldap_client)]

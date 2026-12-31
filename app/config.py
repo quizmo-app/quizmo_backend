@@ -12,6 +12,10 @@ _ENV_MAPPING = {
     "QUIZMO_DATABASE_PATH": "database_path",
     "QUIZMO_STORAGE_DIR": "storage_dir",
     "QUIZMO_UTILISATEUR_DEV": "utilisateur_dev",
+    "QUIZMO_LDAP_HOST": "ldap_host",
+    "QUIZMO_LDAP_PORT": "ldap_port",
+    "QUIZMO_LDAP_BASE_DN": "ldap_base_dn",
+    "QUIZMO_LDAP_USE_TLS": "ldap_use_tls",
 }
 
 
@@ -29,6 +33,15 @@ class Settings(BaseModel):
     # Development only: a request with no Authorization header and no session cookie is
     # treated as this teacher (the front-end does not send a token yet).
     utilisateur_dev: str | None = None
+    # CU1.1: IUT directory. Without a host, every login answers 503 LDAP_INDISPONIBLE.
+    ldap_host: str | None = None
+    ldap_port: int = Field(default=389, gt=0)
+    ldap_base_dn: str = "ou=utilisateurs,o=iut.univ-paris8.fr"
+    ldap_use_tls: bool = False  # STARTTLS: mandatory in production
+    ldap_timeout_seconds: float = Field(default=5.0, gt=0)
+    # Brute-force protection: this many failures within the window block the login for it.
+    login_max_echecs: int = Field(default=5, gt=0)
+    login_blocage_minutes: int = Field(default=10, gt=0)
 
     @classmethod
     def from_env(cls) -> Self:
